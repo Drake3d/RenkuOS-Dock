@@ -145,6 +145,45 @@ count_windows(team_id team)
 
 
 static void
+raise_windows(const std::vector<team_id>& teams)
+{
+	// The window server's "bring team to front" only restores minimized
+	// windows, so the ones behind other windows are raised one by one.
+	std::vector<int32> here;
+	int32 elsewhere = -1;
+	for (size_t t = 0; t < teams.size(); t++) {
+		int32 tokenCount = 0;
+		int32* tokens = get_token_list(teams[t], &tokenCount);
+		for (int32 i = 0; i < tokenCount; i++) {
+			client_window_info* info = get_window_info(tokens[i]);
+			if (info == NULL)
+				continue;
+			if (window_should_be_listed(info) && !info->is_mini) {
+				if ((info->workspaces & (1 << current_workspace())) != 0)
+					here.push_back(info->server_token);
+				else if (elsewhere < 0)
+					elsewhere = info->server_token;
+			}
+			free(info);
+		}
+		free(tokens);
+	}
+
+	// Raising a window on another workspace switches to it, so only do that
+	// when there is nothing to show on this one.
+	if (here.empty()) {
+		if (elsewhere >= 0)
+			do_window_action(elsewhere, B_BRING_TO_FRONT, BRect(), false);
+		return;
+	}
+
+	// The list is front to back; going backwards keeps that order.
+	for (size_t i = here.size(); i-- > 0;)
+		do_window_action(here[i], B_BRING_TO_FRONT, BRect(), false);
+}
+
+
+static void
 round_rect_shape(BShape& shape, BRect rect, float radius)
 {
 	// Control point distance for a cubic approximation of a quarter circle.
@@ -1146,6 +1185,7 @@ DockView::_ActivateItem(DockItem* item)
 	BRect zoom = _ScreenRectFor(item);
 	for (size_t i = 0; i < item->Teams().size(); i++)
 		do_bring_to_front_team(zoom, item->Teams()[i], i == 0);
+	raise_windows(item->Teams());
 }
 
 
