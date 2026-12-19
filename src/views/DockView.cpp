@@ -64,6 +64,7 @@ enum {
 	kMsgQuitApp			= 'dkQt',
 	kMsgActivateWindow	= 'dkAw',
 	kMsgEmptyTrash		= 'dkEt',
+	kMsgEmptyTrashReply	= 'dkEr',
 	kMsgToggleMagnify	= 'dkMg',
 	kMsgSetIconSize		= 'dkIs',
 	kMsgToggleAutoHide	= 'dkAH',
@@ -141,6 +142,60 @@ count_windows(team_id team)
 	}
 	free(tokens);
 	return count;
+}
+
+
+static void
+raise_windows(const std::vector<team_id>& teams)
+{
+	// The window server's "bring team to front" only restores minimized
+	// windows, so the ones behind other windows are raised one by one.
+	std::vector<int32> here;
+	int32 elsewhere = -1;
+	for (size_t t = 0; t < teams.size(); t++) {
+		int32 tokenCount = 0;
+		int32* tokens = get_token_list(teams[t], &tokenCount);
+		for (int32 i = 0; i < tokenCount; i++) {
+			client_window_info* info = get_window_info(tokens[i]);
+			if (info == NULL)
+				continue;
+			if (window_should_be_listed(info) && !info->is_mini) {
+				if ((info->workspaces & (1 << current_workspace())) != 0)
+					here.push_back(info->server_token);
+				else if (elsewhere < 0)
+					elsewhere = info->server_token;
+			}
+			free(info);
+		}
+		free(tokens);
+	}
+
+	// Raising a window on another workspace switches to it, so only do that
+	// when there is nothing to show on this one.
+	if (here.empty()) {
+		if (elsewhere >= 0)
+			do_window_action(elsewhere, B_BRING_TO_FRONT, BRect(), false);
+		return;
+	}
+
+	// The list is front to back; going backwards keeps that order.
+	for (size_t i = here.size(); i-- > 0;)
+		do_window_action(here[i], B_BRING_TO_FRONT, BRect(), false);
+}
+
+
+static void
+show_alert(BAlert* alert, BInvoker* invoker = NULL)
+{
+	// Left alone, an alert is centered on the window that opens it: the dock,
+	// which floats above the alert and hides it. Modal, it would also keep
+	// the dock from being used.
+	alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+	alert->ResizeToPreferred();
+	alert->MoveTo(BAlert::AlertPosition(alert->Bounds().Width(),
+		alert->Bounds().Height()));
+		// BAlert keeps a position that's already set
+	alert->Go(invoker);
 }
 
 
@@ -557,7 +612,12 @@ DockView::MessageReceived(BMessage* message)
 		}
 
 		case kMsgEmptyTrash:
-			_EmptyTrash();
+			_ConfirmEmptyTrash();
+			break;
+
+		case kMsgEmptyTrashReply:
+			if (message->GetInt32("which", 0) == 1)
+				_EmptyTrash();
 			break;
 
 		case kMsgToggleMagnify:
@@ -616,7 +676,7 @@ DockView::MessageReceived(BMessage* message)
 					"away to remove it. Drop files on an icon to open them "
 					"with that application."),
 				B_TRANSLATE("OK"));
-			alert->Go(NULL);
+			show_alert(alert);
 			break;
 		}
 
@@ -1146,6 +1206,7 @@ DockView::_ActivateItem(DockItem* item)
 	BRect zoom = _ScreenRectFor(item);
 	for (size_t i = 0; i < item->Teams().size(); i++)
 		do_bring_to_front_team(zoom, item->Teams()[i], i == 0);
+	raise_windows(item->Teams());
 }
 
 
@@ -1173,7 +1234,7 @@ DockView::_LaunchItem(DockItem* item, BMessage* refs)
 			item->Name(), strerror(status));
 		BAlert* alert = new BAlert(B_TRANSLATE("Dock"), text.String(),
 			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		alert->Go(NULL);
+		show_alert(alert);
 		return;
 	}
 
@@ -1482,17 +1543,37 @@ empty_trash_thread(void*)
 
 
 void
-DockView::_EmptyTrash()
+DockView::_ConfirmEmptyTrash()
 {
+	if (fTrashAlert.LockTarget()) {
+		// Already asking
+		BLooper* looper = NULL;
+		fTrashAlert.Target(&looper);
+		BWindow* window = dynamic_cast<BWindow*>(looper);
+		if (window != NULL)
+			window->Activate();
+		looper->Unlock();
+		return;
+	}
+
 	BAlert* alert = new BAlert(B_TRANSLATE("Empty Trash"),
 		B_TRANSLATE("Are you sure you want to permanently delete the items "
 			"in the Trash? This cannot be undone."),
 		B_TRANSLATE("Cancel"), B_TRANSLATE("Empty Trash"), NULL,
 		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
-	if (alert->Go() != 1)
-		return;
+	fTrashAlert = BMessenger(alert);
 
+	// Doesn't wait for the answer, so the dock keeps working meanwhile.
+	fTrashInvoker.SetMessage(new BMessage(kMsgEmptyTrashReply));
+	fTrashInvoker.SetTarget(this);
+	show_alert(alert, &fTrashInvoker);
+}
+
+
+void
+DockView::_EmptyTrash()
+{
 	thread_id thread = spawn_thread(empty_trash_thread, "dock empty trash",
 		B_LOW_PRIORITY, NULL);
 	if (thread >= 0)
