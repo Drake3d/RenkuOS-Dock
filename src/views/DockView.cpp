@@ -2041,10 +2041,64 @@ DockView::_UpdateFrame()
 
 	fMouse.x += current.left - frame.left;
 	fMouse.y += current.top - frame.top;
+	// The window server moves the old picture along with the window, and
+	// drawing a new one takes long enough to see the dock jump. So have the
+	// old picture ready in its new place.
+	bool shifted = _ShiftPicture(current, frame);
 	window->MoveTo(frame.LeftTop());
 	window->ResizeTo(frame.Width(), frame.Height());
+	if (shifted) {
+		SetDrawingMode(B_OP_COPY);
+		DrawBitmap(fBuffer, frame.OffsetToCopy(B_ORIGIN),
+			frame.OffsetToCopy(B_ORIGIN));
+		Flush();
+	}
 	_Layout();
 	Invalidate();
+}
+
+
+bool
+DockView::_ShiftPicture(BRect from, BRect to)
+{
+	// Makes fBuffer, which has the picture for the window frame "from", show
+	// the same on screen for the frame "to", with the background around it.
+	if (fBuffer == NULL || fBackground == NULL || Window()->IsHidden()
+		|| !fBackgroundFrame.Contains(from) || !fBackgroundFrame.Contains(to)
+		|| !fBuffer->Lock())
+		return false;
+
+	fBufferView->Sync();
+
+	int32 bpr = fBuffer->BytesPerRow();
+	uint8* bits = (uint8*)fBuffer->Bits();
+	int32 oldRow = (from.IntegerWidth() + 1) * 4;
+	int32 oldHeight = from.IntegerHeight() + 1;
+	std::vector<uint8> old(oldRow * oldHeight);
+	for (int32 y = 0; y < oldHeight; y++)
+		memcpy(&old[y * oldRow], bits + y * bpr, oldRow);
+
+	const uint8* background = (const uint8*)fBackground->Bits()
+		+ (int32)(to.top - fBackgroundFrame.top) * fBackground->BytesPerRow()
+		+ (int32)(to.left - fBackgroundFrame.left) * 4;
+	for (int32 y = 0; y <= to.IntegerHeight(); y++) {
+		memcpy(bits + y * bpr, background + y * fBackground->BytesPerRow(),
+			(to.IntegerWidth() + 1) * 4);
+	}
+
+	BRect common = from & to;
+	if (common.IsValid()) {
+		for (int32 y = (int32)common.top; y <= (int32)common.bottom; y++) {
+			memcpy(bits + (y - (int32)to.top) * bpr
+					+ (int32)(common.left - to.left) * 4,
+				&old[(y - (int32)from.top) * oldRow
+					+ (int32)(common.left - from.left) * 4],
+				(common.IntegerWidth() + 1) * 4);
+		}
+	}
+
+	fBuffer->Unlock();
+	return true;
 }
 
 
