@@ -479,6 +479,7 @@ DockView::MessageReceived(BMessage* message)
 				_Layout();
 				Invalidate();
 			}
+			_RefreshStrip();
 			break;
 		}
 
@@ -2273,6 +2274,74 @@ DockView::_CaptureBackground(bool everything)
 
 
 void
+DockView::_RefreshStrip()
+{
+	// The strip that's left of the hidden dock covers what is below it, and
+	// the window server can't tell what that is. Repeat the line next to the
+	// strip instead, so it doesn't stand out when windows come and go.
+	if (fBackground == NULL || !fHidden || fHideProgress < 1.0f)
+		return;
+
+	BRect strip = Window()->Frame();
+	if (!fBackgroundFrame.Contains(strip))
+		return;
+
+	BRect line = strip;
+	switch (fSettings.position) {
+		case DOCK_POSITION_TOP:
+			line.top = line.bottom = strip.bottom + 1;
+			break;
+		case DOCK_POSITION_LEFT:
+			line.left = line.right = strip.right + 1;
+			break;
+		case DOCK_POSITION_RIGHT:
+			line.left = line.right = strip.left - 1;
+			break;
+		default:
+			line.top = line.bottom = strip.top - 1;
+			break;
+	}
+
+	BScreen screen(Window());
+	BBitmap* shot = NULL;
+	if (screen.GetBitmap(&shot, false, &line) != B_OK || shot == NULL)
+		return;
+
+	if (shot->ColorSpace() != B_RGB32 && shot->ColorSpace() != B_RGBA32) {
+		BBitmap* converted = new BBitmap(shot->Bounds(), B_RGB32);
+		converted->ImportBits(shot);
+		delete shot;
+		shot = converted;
+	}
+
+	bool changed = false;
+	if (shot->Bounds().Width() >= line.Width()
+		&& shot->Bounds().Height() >= line.Height()) {
+		bool vertical = _IsVertical();
+		for (int32 y = 0; y <= strip.IntegerHeight(); y++) {
+			const uint32* src = (const uint32*)((const uint8*)shot->Bits()
+				+ (vertical ? y * shot->BytesPerRow() : 0));
+			uint32* dst = (uint32*)((uint8*)fBackground->Bits()
+				+ (y + (int32)(strip.top - fBackgroundFrame.top))
+					* fBackground->BytesPerRow())
+				+ (int32)(strip.left - fBackgroundFrame.left);
+			for (int32 x = 0; x <= strip.IntegerWidth(); x++) {
+				uint32 color = src[vertical ? 0 : x];
+				if (dst[x] != color) {
+					dst[x] = color;
+					changed = true;
+				}
+			}
+		}
+	}
+	delete shot;
+
+	if (changed)
+		Invalidate();
+}
+
+
+void
 DockView::_BlurBackground()
 {
 	memcpy(fBlurred->Bits(), fBackground->Bits(),
@@ -2379,6 +2448,8 @@ DockView::_Animate()
 
 	_UpdateFrame();
 	_Layout();
+	if (active && fHidden)
+		_RefreshStrip();
 
 	// The label follows the icon under the pointer as the layout settles.
 	if (fHovering && !fDragging && !fMenuOpen && fDropTarget == NULL

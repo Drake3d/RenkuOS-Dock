@@ -107,6 +107,7 @@ private:
 			void				_UpdateFrame();
 			bool				_ShiftPicture(BRect from, BRect to);
 			void				_CaptureBackground(bool everything);
+			void				_RefreshStrip();
 			void				_BlurBackground();
 			void				_AllocateBuffers();
 			bool				_FetchDeskbarFrame();
