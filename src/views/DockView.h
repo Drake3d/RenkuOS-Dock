@@ -6,6 +6,7 @@
 #define DOCK_VIEW_H
 
 
+#include <Invoker.h>
 #include <Messenger.h>
 #include <Node.h>
 #include <View.h>
@@ -72,6 +73,7 @@ private:
 			void				_ShowContextMenu(DockItem* item,
 									BPoint where);
 			void				_MoveToTrash(BMessage* refs);
+			void				_ConfirmEmptyTrash();
 			void				_EmptyTrash();
 			void				_HandleDrop(BMessage* message);
 
@@ -136,6 +138,9 @@ private:
 			DockItem*			fPlaceholder;
 			int32				fNextId;
 			node_ref			fTrashNode;
+			BMessenger			fTrashAlert;
+			BInvoker			fTrashInvoker;
+				// brings back the alert's answer; BAlert doesn't free it
 
 			BBitmap*			fBackground;
 			BBitmap*			fBlurred;
