@@ -151,6 +151,8 @@ raise_windows(const std::vector<team_id>& teams)
 	// The window server's "bring team to front" only restores minimized
 	// windows, so the ones behind other windows are raised one by one.
 	std::vector<int32> here;
+	bool anyHere = false;
+		// including minimized windows, which the window server restores
 	int32 elsewhere = -1;
 	for (size_t t = 0; t < teams.size(); t++) {
 		int32 tokenCount = 0;
@@ -159,10 +161,12 @@ raise_windows(const std::vector<team_id>& teams)
 			client_window_info* info = get_window_info(tokens[i]);
 			if (info == NULL)
 				continue;
-			if (window_should_be_listed(info) && !info->is_mini) {
-				if ((info->workspaces & (1 << current_workspace())) != 0)
-					here.push_back(info->server_token);
-				else if (elsewhere < 0)
+			if (window_should_be_listed(info)) {
+				if ((info->workspaces & (1 << current_workspace())) != 0) {
+					anyHere = true;
+					if (!info->is_mini)
+						here.push_back(info->server_token);
+				} else if (elsewhere < 0 && !info->is_mini)
 					elsewhere = info->server_token;
 			}
 			free(info);
@@ -173,7 +177,7 @@ raise_windows(const std::vector<team_id>& teams)
 	// Raising a window on another workspace switches to it, so only do that
 	// when there is nothing to show on this one.
 	if (here.empty()) {
-		if (elsewhere >= 0)
+		if (!anyHere && elsewhere >= 0)
 			do_window_action(elsewhere, B_BRING_TO_FRONT, BRect(), false);
 		return;
 	}
