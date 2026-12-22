@@ -49,6 +49,8 @@
 
 static const char* kTrackerSignature = "application/x-vnd.Be-TRAK";
 static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
+static const uint32 kTrackerMoveToTrash = 'Ttrs';
+	// Tracker's kMoveToTrash, from its private tracker_private.h
 
 static const window_feel kWindowScreenFeel = window_feel(1026);
 
@@ -1471,6 +1473,38 @@ DockView::_ShowContextMenu(DockItem* item, BPoint where)
 }
 
 
+static bool
+is_in(const BPath& path, directory_which which)
+{
+	BPath directory;
+	if (find_directory(which, &directory) != B_OK)
+		return false;
+	BString string(path.Path());
+	BString prefix(directory.Path());
+	return string == prefix || string.StartsWith(prefix << "/");
+}
+
+
+static bool
+may_trash(const BPath& path)
+{
+	// Like Tracker, keep the folders RenkuOS needs out of the Trash.
+	BPath parent;
+	if (path.GetParent(&parent) != B_OK || strcmp(parent.Path(), "/") == 0)
+		return false;
+			// a volume
+	const directory_which exact[] = { B_USER_DIRECTORY, B_DESKTOP_DIRECTORY };
+	for (size_t i = 0; i < sizeof(exact) / sizeof(exact[0]); i++) {
+		BPath directory;
+		if (find_directory(exact[i], &directory) == B_OK
+			&& strcmp(directory.Path(), path.Path()) == 0)
+			return false;
+	}
+	return !is_in(path, B_TRASH_DIRECTORY) && !is_in(path, B_SYSTEM_DIRECTORY)
+		&& !is_in(path, B_USER_CONFIG_DIRECTORY);
+}
+
+
 static status_t
 move_to_trash(const entry_ref& ref)
 {
@@ -1478,6 +1512,8 @@ move_to_trash(const entry_ref& ref)
 	BPath originalPath;
 	if (entry.InitCheck() != B_OK || entry.GetPath(&originalPath) != B_OK)
 		return B_BAD_VALUE;
+	if (!may_trash(originalPath))
+		return B_NOT_ALLOWED;
 
 	BVolume volume(ref.device);
 	BPath trashPath;
@@ -1506,7 +1542,15 @@ move_to_trash(const entry_ref& ref)
 void
 DockView::_MoveToTrash(BMessage* refs)
 {
+	// Tracker checks for folders that mustn't be moved, and lets the user
+	// undo the move.
+	BMessage message(kTrackerMoveToTrash);
 	entry_ref ref;
+	for (int32 i = 0; refs->FindRef("refs", i, &ref) == B_OK; i++)
+		message.AddRef("refs", &ref);
+	if (BMessenger(kTrackerSignature).SendMessage(&message) == B_OK)
+		return;
+
 	for (int32 i = 0; refs->FindRef("refs", i, &ref) == B_OK; i++)
 		move_to_trash(ref);
 }
