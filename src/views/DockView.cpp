@@ -49,6 +49,8 @@
 
 static const char* kTrackerSignature = "application/x-vnd.Be-TRAK";
 static const char* kDeskbarSignature = "application/x-vnd.Be-TSKB";
+static const uint32 kTrackerMoveToTrash = 'Ttrs';
+	// Tracker's kMoveToTrash, from its private tracker_private.h
 
 static const window_feel kWindowScreenFeel = window_feel(1026);
 
@@ -151,6 +153,8 @@ raise_windows(const std::vector<team_id>& teams)
 	// The window server's "bring team to front" only restores minimized
 	// windows, so the ones behind other windows are raised one by one.
 	std::vector<int32> here;
+	bool anyHere = false;
+		// including minimized windows, which the window server restores
 	int32 elsewhere = -1;
 	for (size_t t = 0; t < teams.size(); t++) {
 		int32 tokenCount = 0;
@@ -159,10 +163,12 @@ raise_windows(const std::vector<team_id>& teams)
 			client_window_info* info = get_window_info(tokens[i]);
 			if (info == NULL)
 				continue;
-			if (window_should_be_listed(info) && !info->is_mini) {
-				if ((info->workspaces & (1 << current_workspace())) != 0)
-					here.push_back(info->server_token);
-				else if (elsewhere < 0)
+			if (window_should_be_listed(info)) {
+				if ((info->workspaces & (1 << current_workspace())) != 0) {
+					anyHere = true;
+					if (!info->is_mini)
+						here.push_back(info->server_token);
+				} else if (elsewhere < 0 && !info->is_mini)
 					elsewhere = info->server_token;
 			}
 			free(info);
@@ -173,7 +179,7 @@ raise_windows(const std::vector<team_id>& teams)
 	// Raising a window on another workspace switches to it, so only do that
 	// when there is nothing to show on this one.
 	if (here.empty()) {
-		if (elsewhere >= 0)
+		if (!anyHere && elsewhere >= 0)
 			do_window_action(elsewhere, B_BRING_TO_FRONT, BRect(), false);
 		return;
 	}
@@ -429,6 +435,14 @@ DockView::DetachedFromWindow()
 {
 	be_roster->StopWatching(BMessenger(this));
 	stop_watching(BMessenger(this));
+
+	// The Empty Trash question would answer through fTrashInvoker, which
+	// goes away with the view.
+	if (fTrashAlert.LockTarget()) {
+		BLooper* looper = NULL;
+		fTrashAlert.Target(&looper);
+		looper->Quit();
+	}
 }
 
 
@@ -441,6 +455,7 @@ DockView::Draw(BRect updateRect)
 	_Render(fBufferView);
 	fBufferView->Sync();
 	fBuffer->Unlock();
+	fBufferFrame = Window()->Frame();
 
 	SetDrawingMode(B_OP_COPY);
 	DrawBitmap(fBuffer, Bounds(), Bounds());
@@ -1467,6 +1482,38 @@ DockView::_ShowContextMenu(DockItem* item, BPoint where)
 }
 
 
+static bool
+is_in(const BPath& path, directory_which which)
+{
+	BPath directory;
+	if (find_directory(which, &directory) != B_OK)
+		return false;
+	BString string(path.Path());
+	BString prefix(directory.Path());
+	return string == prefix || string.StartsWith(prefix << "/");
+}
+
+
+static bool
+may_trash(const BPath& path)
+{
+	// Like Tracker, keep the folders RenkuOS needs out of the Trash.
+	BPath parent;
+	if (path.GetParent(&parent) != B_OK || strcmp(parent.Path(), "/") == 0)
+		return false;
+			// a volume
+	const directory_which exact[] = { B_USER_DIRECTORY, B_DESKTOP_DIRECTORY };
+	for (size_t i = 0; i < sizeof(exact) / sizeof(exact[0]); i++) {
+		BPath directory;
+		if (find_directory(exact[i], &directory) == B_OK
+			&& strcmp(directory.Path(), path.Path()) == 0)
+			return false;
+	}
+	return !is_in(path, B_TRASH_DIRECTORY) && !is_in(path, B_SYSTEM_DIRECTORY)
+		&& !is_in(path, B_USER_CONFIG_DIRECTORY);
+}
+
+
 static status_t
 move_to_trash(const entry_ref& ref)
 {
@@ -1474,6 +1521,8 @@ move_to_trash(const entry_ref& ref)
 	BPath originalPath;
 	if (entry.InitCheck() != B_OK || entry.GetPath(&originalPath) != B_OK)
 		return B_BAD_VALUE;
+	if (!may_trash(originalPath))
+		return B_NOT_ALLOWED;
 
 	BVolume volume(ref.device);
 	BPath trashPath;
@@ -1502,7 +1551,15 @@ move_to_trash(const entry_ref& ref)
 void
 DockView::_MoveToTrash(BMessage* refs)
 {
+	// Tracker checks for folders that mustn't be moved, and lets the user
+	// undo the move.
+	BMessage message(kTrackerMoveToTrash);
 	entry_ref ref;
+	for (int32 i = 0; refs->FindRef("refs", i, &ref) == B_OK; i++)
+		message.AddRef("refs", &ref);
+	if (BMessenger(kTrackerSignature).SendMessage(&message) == B_OK)
+		return;
+
 	for (int32 i = 0; refs->FindRef("refs", i, &ref) == B_OK; i++)
 		move_to_trash(ref);
 }
@@ -2065,6 +2122,7 @@ DockView::_ShiftPicture(BRect from, BRect to)
 	// Makes fBuffer, which has the picture for the window frame "from", show
 	// the same on screen for the frame "to", with the background around it.
 	if (fBuffer == NULL || fBackground == NULL || Window()->IsHidden()
+		|| from != fBufferFrame
 		|| !fBackgroundFrame.Contains(from) || !fBackgroundFrame.Contains(to)
 		|| !fBuffer->Lock())
 		return false;
@@ -2099,6 +2157,7 @@ DockView::_ShiftPicture(BRect from, BRect to)
 	}
 
 	fBuffer->Unlock();
+	fBufferFrame = to;
 	return true;
 }
 
@@ -2123,6 +2182,8 @@ DockView::_AllocateBuffers()
 	fBackground = new BBitmap(bounds, B_RGB32);
 	fBlurred = new BBitmap(bounds, B_RGB32);
 	fBuffer = new BBitmap(bounds, B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
+	fBufferFrame = BRect();
+		// nothing drawn yet
 	fBufferView = new BView(bounds, "buffer", 0, B_WILL_DRAW);
 	fBuffer->AddChild(fBufferView);
 

@@ -116,12 +116,24 @@ DockSettings::Save() const
 		archive.AddMessage("app", &app);
 	}
 
-	BFile file(path.Path(), B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
+	// Written next to the old file and then put in its place, so a crash
+	// halfway leaves the old settings rather than an empty file.
+	BString temporary(path.Path());
+	temporary << ".new";
+	BFile file(temporary.String(),
+		B_WRITE_ONLY | B_CREATE_FILE | B_ERASE_FILE);
 	status = file.InitCheck();
+	if (status == B_OK)
+		status = archive.Flatten(&file);
+	if (status == B_OK)
+		status = file.Sync();
+	if (status == B_OK) {
+		BEntry entry(temporary.String());
+		status = entry.Rename(path.Leaf(), true);
+	}
 	if (status != B_OK)
-		return status;
-
-	return archive.Flatten(&file);
+		BEntry(temporary.String()).Remove();
+	return status;
 }
 
 
