@@ -53,9 +53,12 @@ private:
 									// aren't available yet
 			void				_UpdateControls();
 			void				_SendSettings();
+			bool				_WatchDock();
 
 			BMessenger			fDock;
 			bool				fStandalone;
+			team_id				fWatchedTeam;
+				// the Dock that sends this window its changes
 			DockSettings		fSettings;
 
 			BMenuField*			fPositionField;

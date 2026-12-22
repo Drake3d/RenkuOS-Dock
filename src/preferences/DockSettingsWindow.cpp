@@ -55,6 +55,7 @@ DockSettingsWindow::DockSettingsWindow(BMessenger dock,
 		B_TITLED_WINDOW, kWindowFlags),
 	fDock(dock),
 	fStandalone(false),
+	fWatchedTeam(-1),
 	fSettings(settings)
 {
 	_Init();
@@ -65,15 +66,12 @@ DockSettingsWindow::DockSettingsWindow()
 	:
 	BWindow(BRect(0, 0, 360, 240), B_TRANSLATE_SYSTEM_NAME("Dock"),
 		B_TITLED_WINDOW, kWindowFlags),
-	fStandalone(true)
+	fStandalone(true),
+	fWatchedTeam(-1)
 {
 	fSettings.Load();
 	_Init();
-
-	// Hear about changes made from the dock's own menu.
-	BMessage watch(kMsgWatchSettings);
-	watch.AddMessenger("target", BMessenger(this));
-	BMessenger(kDockSignature).SendMessage(&watch);
+	_WatchDock();
 }
 
 
@@ -253,6 +251,10 @@ DockSettingsWindow::_Init()
 void
 DockSettingsWindow::MessageReceived(BMessage* message)
 {
+	// Before a change is made on top of them, make sure the settings are
+	// the running Dock's.
+	bool reloaded = _WatchDock();
+
 	switch (message->what) {
 		case kMsgPosition:
 			fSettings.position = message->GetInt32("position",
@@ -339,6 +341,9 @@ DockSettingsWindow::MessageReceived(BMessage* message)
 			BWindow::MessageReceived(message);
 			break;
 	}
+
+	if (reloaded)
+		_UpdateControls();
 }
 
 
@@ -366,6 +371,26 @@ DockSettingsWindow::_UpdateControls()
 		DockSettings::StartsAtLogin() ? B_CONTROL_ON : B_CONTROL_OFF);
 	fShowRecentsBox->SetValue(
 		fSettings.showRecents ? B_CONTROL_ON : B_CONTROL_OFF);
+}
+
+
+bool
+DockSettingsWindow::_WatchDock()
+{
+	// Hear about changes made from the dock's own menu. A Dock started since
+	// this window opened doesn't know about it, and may have other settings
+	// by now: they're in the file, which it saves on every change.
+	BMessenger dock(kDockSignature);
+	if (!fStandalone || !dock.IsValid() || dock.Team() == fWatchedTeam)
+		return false;
+
+	BMessage watch(kMsgWatchSettings);
+	watch.AddMessenger("target", BMessenger(this));
+	if (dock.SendMessage(&watch) != B_OK)
+		return false;
+	fWatchedTeam = dock.Team();
+	fSettings.Load();
+	return true;
 }
 
 
