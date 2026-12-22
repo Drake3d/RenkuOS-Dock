@@ -90,7 +90,7 @@ reinstall. A read-only copy, from a package, keeps the default icon.
 ### From a package
 
 Download the `.hpkg` from the newest release on the
-[Releases page](https://github.com/Drake3d/renku-dock/releases) and install it
+[Releases page](https://github.com/Drake3d/RenkuOS-Dock/releases) and install it
 in Terminal:
 
     pkgman install renku_dock-*.hpkg
@@ -162,7 +162,7 @@ catkeys.
 ## Known limits
 
 Planned work and these limits are tracked in [TODO.md](TODO.md) and the
-[issues](https://github.com/Drake3d/renku-dock/issues).
+[issues](https://github.com/Drake3d/RenkuOS-Dock/issues).
 
 - On the right or top, the dock can overlap Deskbar while it's magnified.
 - The frosted background is captured when the dock grows or when you switch

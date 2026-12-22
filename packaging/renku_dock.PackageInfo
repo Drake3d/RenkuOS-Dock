@@ -15,7 +15,7 @@ licenses {
 	"MIT"
 }
 urls {
-	"https://github.com/Drake3d/renku-dock"
+	"https://github.com/Drake3d/RenkuOS-Dock"
 }
 provides {
 	renku_dock = @VERSION@
