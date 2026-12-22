@@ -435,6 +435,14 @@ DockView::DetachedFromWindow()
 {
 	be_roster->StopWatching(BMessenger(this));
 	stop_watching(BMessenger(this));
+
+	// The Empty Trash question would answer through fTrashInvoker, which
+	// goes away with the view.
+	if (fTrashAlert.LockTarget()) {
+		BLooper* looper = NULL;
+		fTrashAlert.Target(&looper);
+		looper->Quit();
+	}
 }
 
 
