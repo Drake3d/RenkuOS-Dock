@@ -455,6 +455,7 @@ DockView::Draw(BRect updateRect)
 	_Render(fBufferView);
 	fBufferView->Sync();
 	fBuffer->Unlock();
+	fBufferFrame = Window()->Frame();
 
 	SetDrawingMode(B_OP_COPY);
 	DrawBitmap(fBuffer, Bounds(), Bounds());
@@ -2121,6 +2122,7 @@ DockView::_ShiftPicture(BRect from, BRect to)
 	// Makes fBuffer, which has the picture for the window frame "from", show
 	// the same on screen for the frame "to", with the background around it.
 	if (fBuffer == NULL || fBackground == NULL || Window()->IsHidden()
+		|| from != fBufferFrame
 		|| !fBackgroundFrame.Contains(from) || !fBackgroundFrame.Contains(to)
 		|| !fBuffer->Lock())
 		return false;
@@ -2155,6 +2157,7 @@ DockView::_ShiftPicture(BRect from, BRect to)
 	}
 
 	fBuffer->Unlock();
+	fBufferFrame = to;
 	return true;
 }
 
@@ -2179,6 +2182,8 @@ DockView::_AllocateBuffers()
 	fBackground = new BBitmap(bounds, B_RGB32);
 	fBlurred = new BBitmap(bounds, B_RGB32);
 	fBuffer = new BBitmap(bounds, B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
+	fBufferFrame = BRect();
+		// nothing drawn yet
 	fBufferView = new BView(bounds, "buffer", 0, B_WILL_DRAW);
 	fBuffer->AddChild(fBufferView);
 

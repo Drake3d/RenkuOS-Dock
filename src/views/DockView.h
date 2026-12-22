@@ -149,6 +149,8 @@ private:
 			BRect				fBackgroundFrame;
 				// screen area that fBackground and fBlurred cover
 			BBitmap*			fBuffer;
+			BRect				fBufferFrame;
+				// the window frame whose picture fBuffer has
 			BView*				fBufferView;
 			BRect				fScreenFrame;
 			BRect				fDeskbarFrame;
