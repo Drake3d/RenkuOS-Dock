@@ -807,7 +807,8 @@ DockView::MouseMoved(BPoint where, uint32 transit,
 						_MoveItem(item, index);
 				} else if (item->IsPinned()) {
 					item->SetPinned(false);
-					_MoveItem(item, _PinnedEnd() + 1);
+					_MoveItem(item, _PinnedEnd());
+						// lands just after the separator once removed
 				}
 				_UpdateSeparators();
 			}
@@ -1684,8 +1685,13 @@ DockView::_HandleDrop(BMessage* message)
 				bool wasPinned = item->IsPinned();
 				item->SetPinned(true);
 				item->recent = false;
-				if (!wasPinned || _IndexOf(item) != index)
-					_MoveItem(item, std::min(index, _PinnedEnd()));
+				if (!wasPinned || _IndexOf(item) != index) {
+					int32 target = std::min(index, _PinnedEnd());
+					if (_IndexOf(item) < target)
+						target--;
+							// removing the item shifts the rest down
+					_MoveItem(item, target);
+				}
 				item->targetVisibility = 1.0f;
 			} else {
 				item = _AddApp(ref, signature, true,
@@ -3043,6 +3049,9 @@ DockView::_UpdateRecents()
 
 	for (size_t i = 0; i < recents.size(); i++) {
 		int32 index = _RunningEnd() + 1 + (int32)i;
+		if (_IndexOf(recents[i]) < index)
+			index--;
+				// removing the item shifts the rest down
 		if (_IndexOf(recents[i]) != index)
 			_MoveItem(recents[i], index);
 	}
