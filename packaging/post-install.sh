@@ -5,6 +5,10 @@
 # and how to turn that off, and offers to start it now. The package daemon
 # waits for this script, so the message runs in the background.
 
+# The package can be in /system or, with "pkgman install --home", in
+# ~/config.
+DOCK=$(cd "$(dirname "$0")/../.." && pwd)/apps/Dock
+
 (
 	# When installed with the system, wait for the desktop.
 	tries=0
@@ -33,7 +37,7 @@ Preferences and turn off \"Start Dock at login\"."
 
 $login" "Not now" "Start Dock"
 	if [ $? -eq 1 ]; then
-		/system/apps/Dock &
+		"$DOCK" &
 	fi
 ) > /dev/null 2>&1 &
 

@@ -14,6 +14,8 @@
 #include <FindDirectory.h>
 #include <Path.h>
 
+#include "DockIcons.h"
+
 
 const char* kDockSignature = "application/x-vnd.Renku-Dock";
 const char* kDockPreferencesSignature
@@ -285,6 +287,6 @@ DockSettings::_Sanitize()
 		magnification = kMaxMagnification;
 	if (position < DOCK_POSITION_BOTTOM || position > DOCK_POSITION_TOP)
 		position = DOCK_POSITION_BOTTOM;
-	if (appIcon < 0 || appIcon > 1)
+	if (appIcon < 0 || appIcon >= DOCK_ICON_COUNT)
 		appIcon = 0;
 }

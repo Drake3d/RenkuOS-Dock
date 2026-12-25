@@ -95,6 +95,8 @@ in Terminal:
 
     pkgman install renku_dock-*.hpkg
 
+To install it in your home folder instead of the system, add `--home`.
+
 Once it's installed, a message offers to start Dock right away; after that it
 starts every time you log in, unless you turn off *Start Dock at login* in
 its preferences.

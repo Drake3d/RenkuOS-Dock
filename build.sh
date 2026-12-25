@@ -165,11 +165,13 @@ read VERSION REVISION < packaging/VERSION
 STAGE="$OUT/package"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/apps" "$STAGE/preferences" \
-	"$STAGE/data/deskbar/menu/Preferences" "$STAGE/data/user_launch"
+	"$STAGE/data/deskbar/menu/Preferences" "$STAGE/data/user_launch" \
+	"$STAGE/data/launch"
 cp -p "$OUT/Dock" "$STAGE/apps/Dock"
 cp -p "$OUT/DockPreferences" "$STAGE/preferences/Dock"
 ln -s ../../../../preferences/Dock "$STAGE/data/deskbar/menu/Preferences/Dock"
 cp packaging/dock.launch "$STAGE/data/user_launch/dock"
+cp packaging/dock-home.launch "$STAGE/data/launch/dock"
 mkdir -p "$STAGE/data/locale"
 cp -R "$OUT/catalogs" "$STAGE/data/locale/catalogs"
 mkdir -p "$STAGE/boot/post-install"

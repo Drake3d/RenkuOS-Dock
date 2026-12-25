@@ -190,19 +190,26 @@ raise_windows(const std::vector<team_id>& teams)
 }
 
 
-static void
-show_alert(BAlert* alert, BInvoker* invoker = NULL)
-{
-	// Left alone, an alert is centered on the window that opens it: the dock,
-	// which floats above the alert and hides it. Modal, it would also keep
-	// the dock from being used.
-	alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-	alert->ResizeToPreferred();
-	alert->MoveTo(BAlert::AlertPosition(alert->Bounds().Width(),
-		alert->Bounds().Height()));
-		// BAlert keeps a position that's already set
-	alert->Go(invoker);
-}
+// Left alone, an alert is centered on the window that opens it: the dock,
+// which floats above the alert and hides it. Modal, it would also keep the
+// dock from being used.
+class DockAlert : public BAlert {
+public:
+	DockAlert(const char* title, const char* text, const char* button1,
+		const char* button2 = NULL, alert_type type = B_INFO_ALERT)
+		:
+		BAlert(title, text, button1, button2, NULL, B_WIDTH_AS_USUAL, type)
+	{
+		SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+	}
+
+	virtual void Show()
+	{
+		// Go() gives the alert its final size right before it calls this.
+		MoveTo(AlertPosition(Bounds().Width(), Bounds().Height()));
+		BAlert::Show();
+	}
+};
 
 
 static void
@@ -684,7 +691,7 @@ DockView::MessageReceived(BMessage* message)
 
 		case kMsgAbout:
 		{
-			BAlert* alert = new BAlert(B_TRANSLATE("About Dock"),
+			BAlert* alert = new DockAlert(B_TRANSLATE("About Dock"),
 				B_TRANSLATE("Dock\n\n"
 					"Keeps your favorite applications and the ones you are "
 					"running one click away.\n\n"
@@ -692,7 +699,7 @@ DockView::MessageReceived(BMessage* message)
 					"away to remove it. Drop files on an icon to open them "
 					"with that application."),
 				B_TRANSLATE("OK"));
-			show_alert(alert);
+			alert->Go(NULL);
 			break;
 		}
 
@@ -745,14 +752,14 @@ DockView::MouseUp(BPoint where)
 		fDragRemoves = false;
 		_UpdateRecents();
 		_UpdateSeparators();
-		_UpdateHover(where);
-		_StartAnimation();
+		_SyncHover();
 		return;
 	}
 
 	if (item != NULL && item == _ItemAt(where, false))
 		_ActivateItem(item);
 
+	_SyncHover();
 	Invalidate();
 }
 
@@ -800,7 +807,8 @@ DockView::MouseMoved(BPoint where, uint32 transit,
 						_MoveItem(item, index);
 				} else if (item->IsPinned()) {
 					item->SetPinned(false);
-					_MoveItem(item, _PinnedEnd() + 1);
+					_MoveItem(item, _PinnedEnd());
+						// lands just after the separator once removed
 				}
 				_UpdateSeparators();
 			}
@@ -829,7 +837,7 @@ DockView::MouseMoved(BPoint where, uint32 transit,
 	// Drag and drop from Tracker
 	DockItem* dropTarget = NULL;
 	bool wantsPlaceholder = false;
-	if (dragMessage != NULL && fHovering) {
+	if (dragMessage != NULL && dragMessage->HasRef("refs") && fHovering) {
 		// Applications make room to be kept in the dock wherever they
 		// hover; magnified icons leave no gaps to aim for. Only the Trash
 		// takes them. Documents go to the icon they're over, to be opened
@@ -1248,9 +1256,9 @@ DockView::_LaunchItem(DockItem* item, BMessage* refs)
 		BString text;
 		text.SetToFormat(B_TRANSLATE("%s could not be opened:\n%s"),
 			item->Name(), strerror(status));
-		BAlert* alert = new BAlert(B_TRANSLATE("Dock"), text.String(),
-			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		show_alert(alert);
+		BAlert* alert = new DockAlert(B_TRANSLATE("Dock"), text.String(),
+			B_TRANSLATE("OK"), NULL, B_STOP_ALERT);
+		alert->Go(NULL);
 		return;
 	}
 
@@ -1470,15 +1478,7 @@ DockView::_ShowContextMenu(DockItem* item, BPoint where)
 	delete menu;
 
 	fMenuOpen = false;
-	BPoint mouse;
-	uint32 buttons;
-	GetMouse(&mouse, &buttons, false);
-	if (!Bounds().Contains(mouse))
-		_SetHovering(false);
-	else
-		_UpdateHover(mouse);
-	_ScheduleAutoHide();
-	_StartAnimation();
+	_SyncHover();
 }
 
 
@@ -1533,8 +1533,17 @@ move_to_trash(const entry_ref& ref)
 
 	BDirectory trash(trashPath.Path());
 	BString name = ref.name;
-	for (int32 i = 1; trash.Contains(name.String()); i++)
-		name.SetToFormat("%s %" B_PRId32, ref.name, i);
+	for (int32 i = 1; trash.Contains(name.String()); i++) {
+		BString number;
+		number.SetToFormat(" %" B_PRId32, i);
+		name = ref.name;
+		int32 maxLength = B_FILE_NAME_LENGTH - 1 - number.Length();
+		while (name.Length() > maxLength && name.CountChars() > 1)
+			name.TruncateChars(name.CountChars() - 1);
+		name.Truncate(maxLength);
+			// for names that aren't valid UTF-8
+		name << number;
+	}
 
 	status = entry.MoveTo(&trash, name.String());
 	if (status != B_OK)
@@ -1614,18 +1623,18 @@ DockView::_ConfirmEmptyTrash()
 		return;
 	}
 
-	BAlert* alert = new BAlert(B_TRANSLATE("Empty Trash"),
+	BAlert* alert = new DockAlert(B_TRANSLATE("Empty Trash"),
 		B_TRANSLATE("Are you sure you want to permanently delete the items "
 			"in the Trash? This cannot be undone."),
-		B_TRANSLATE("Cancel"), B_TRANSLATE("Empty Trash"), NULL,
-		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		B_TRANSLATE("Cancel"), B_TRANSLATE("Empty Trash"),
+		B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
 	fTrashAlert = BMessenger(alert);
 
 	// Doesn't wait for the answer, so the dock keeps working meanwhile.
 	fTrashInvoker.SetMessage(new BMessage(kMsgEmptyTrashReply));
 	fTrashInvoker.SetTarget(this);
-	show_alert(alert, &fTrashInvoker);
+	alert->Go(&fTrashInvoker);
 }
 
 
@@ -1685,8 +1694,13 @@ DockView::_HandleDrop(BMessage* message)
 				bool wasPinned = item->IsPinned();
 				item->SetPinned(true);
 				item->recent = false;
-				if (!wasPinned || _IndexOf(item) != index)
-					_MoveItem(item, std::min(index, _PinnedEnd()));
+				if (!wasPinned || _IndexOf(item) != index) {
+					int32 target = std::min(index, _PinnedEnd());
+					if (_IndexOf(item) < target)
+						target--;
+							// removing the item shifts the rest down
+					_MoveItem(item, target);
+				}
 				item->targetVisibility = 1.0f;
 			} else {
 				item = _AddApp(ref, signature, true,
@@ -1723,8 +1737,7 @@ DockView::_HandleDrop(BMessage* message)
 	}
 
 	_UpdateSeparators();
-	_UpdateHover(where);
-	_StartAnimation();
+	_SyncHover();
 }
 
 
@@ -2571,6 +2584,23 @@ DockView::_UpdateHover(BPoint where)
 
 
 void
+DockView::_SyncHover()
+{
+	// For when the pointer may have left without the view being told, as
+	// while the mouse button was down or a menu was open.
+	BPoint mouse;
+	uint32 buttons;
+	GetMouse(&mouse, &buttons, false);
+	if (Bounds().Contains(mouse))
+		_UpdateHover(mouse);
+	else
+		_SetHovering(false);
+	_ScheduleAutoHide();
+	_StartAnimation();
+}
+
+
+void
 DockView::_ScheduleAutoHide()
 {
 	if (!fSettings.autoHide || fHovering || fDragging || fMenuOpen
@@ -3028,6 +3058,9 @@ DockView::_UpdateRecents()
 
 	for (size_t i = 0; i < recents.size(); i++) {
 		int32 index = _RunningEnd() + 1 + (int32)i;
+		if (_IndexOf(recents[i]) < index)
+			index--;
+				// removing the item shifts the rest down
 		if (_IndexOf(recents[i]) != index)
 			_MoveItem(recents[i], index);
 	}

@@ -6,6 +6,9 @@
 
 #include "DockIcons.h"
 
+#include <stdlib.h>
+#include <string.h>
+
 #include <AppFileInfo.h>
 #include <Application.h>
 #include <File.h>
@@ -65,6 +68,20 @@ find_program(const char* signature, entry_ref* ref)
 }
 
 
+static bool
+has_icon(BAppFileInfo& info, info_location location, const void* data,
+	size_t size)
+{
+	uint8* current = NULL;
+	size_t currentSize = 0;
+	info.SetInfoLocation(location);
+	bool same = info.GetIcon(&current, &currentSize) == B_OK
+		&& currentSize == size && memcmp(current, data, size) == 0;
+	free(current);
+	return same;
+}
+
+
 status_t
 apply_dock_icon(int32 icon)
 {
@@ -87,6 +104,9 @@ apply_dock_icon(int32 icon)
 		BFile file(&ref, B_READ_WRITE);
 		BAppFileInfo info(&file);
 		if (info.InitCheck() != B_OK)
+			continue;
+		if (has_icon(info, B_USE_ATTRIBUTES, data, size)
+			&& has_icon(info, B_USE_RESOURCES, data, size))
 			continue;
 		info.SetInfoLocation(B_USE_BOTH_LOCATIONS);
 		info.SetIcon((const uint8*)data, size);
