@@ -118,6 +118,7 @@ private:
 			void				_Animate();
 			void				_SetHovering(bool hovering);
 			void				_UpdateHover(BPoint where);
+			void				_SyncHover();
 			void				_ScheduleAutoHide();
 			void				_Reveal();
 

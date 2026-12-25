@@ -745,14 +745,14 @@ DockView::MouseUp(BPoint where)
 		fDragRemoves = false;
 		_UpdateRecents();
 		_UpdateSeparators();
-		_UpdateHover(where);
-		_StartAnimation();
+		_SyncHover();
 		return;
 	}
 
 	if (item != NULL && item == _ItemAt(where, false))
 		_ActivateItem(item);
 
+	_SyncHover();
 	Invalidate();
 }
 
@@ -1470,15 +1470,7 @@ DockView::_ShowContextMenu(DockItem* item, BPoint where)
 	delete menu;
 
 	fMenuOpen = false;
-	BPoint mouse;
-	uint32 buttons;
-	GetMouse(&mouse, &buttons, false);
-	if (!Bounds().Contains(mouse))
-		_SetHovering(false);
-	else
-		_UpdateHover(mouse);
-	_ScheduleAutoHide();
-	_StartAnimation();
+	_SyncHover();
 }
 
 
@@ -1723,8 +1715,7 @@ DockView::_HandleDrop(BMessage* message)
 	}
 
 	_UpdateSeparators();
-	_UpdateHover(where);
-	_StartAnimation();
+	_SyncHover();
 }
 
 
@@ -2566,6 +2557,23 @@ DockView::_UpdateHover(BPoint where)
 		Invalidate();
 	}
 
+	_StartAnimation();
+}
+
+
+void
+DockView::_SyncHover()
+{
+	// For when the pointer may have left without the view being told, as
+	// while the mouse button was down or a menu was open.
+	BPoint mouse;
+	uint32 buttons;
+	GetMouse(&mouse, &buttons, false);
+	if (Bounds().Contains(mouse))
+		_UpdateHover(mouse);
+	else
+		_SetHovering(false);
+	_ScheduleAutoHide();
 	_StartAnimation();
 }
 
