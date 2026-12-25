@@ -1,0 +1,19 @@
+# Starts Dock in the user session when the package is installed in the home
+# folder ("pkgman install --home"), where data/user_launch isn't read.
+# Installed as data/launch/dock by the package.
+#
+# In a package installed in /system, the system's launch daemon reads this
+# file too; the conditions keep it from doing anything there, and from
+# starting a second Dock beside one from install.sh. About the job's name,
+# see dock.launch.
+
+job renku-dock-at-login-home {
+	if {
+		file_exists /boot/home/config/apps/Dock
+		not file_exists /system/apps/Dock
+		not file_exists /boot/home/config/non-packaged/data/launch/dock
+		not file_exists "~/config/settings/Dock - no start at login"
+	}
+	launch /boot/home/config/apps/Dock
+	on initial_volumes_mounted
+}
