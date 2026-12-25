@@ -190,19 +190,26 @@ raise_windows(const std::vector<team_id>& teams)
 }
 
 
-static void
-show_alert(BAlert* alert, BInvoker* invoker = NULL)
-{
-	// Left alone, an alert is centered on the window that opens it: the dock,
-	// which floats above the alert and hides it. Modal, it would also keep
-	// the dock from being used.
-	alert->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
-	alert->ResizeToPreferred();
-	alert->MoveTo(BAlert::AlertPosition(alert->Bounds().Width(),
-		alert->Bounds().Height()));
-		// BAlert keeps a position that's already set
-	alert->Go(invoker);
-}
+// Left alone, an alert is centered on the window that opens it: the dock,
+// which floats above the alert and hides it. Modal, it would also keep the
+// dock from being used.
+class DockAlert : public BAlert {
+public:
+	DockAlert(const char* title, const char* text, const char* button1,
+		const char* button2 = NULL, alert_type type = B_INFO_ALERT)
+		:
+		BAlert(title, text, button1, button2, NULL, B_WIDTH_AS_USUAL, type)
+	{
+		SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
+	}
+
+	virtual void Show()
+	{
+		// Go() gives the alert its final size right before it calls this.
+		MoveTo(AlertPosition(Bounds().Width(), Bounds().Height()));
+		BAlert::Show();
+	}
+};
 
 
 static void
@@ -684,7 +691,7 @@ DockView::MessageReceived(BMessage* message)
 
 		case kMsgAbout:
 		{
-			BAlert* alert = new BAlert(B_TRANSLATE("About Dock"),
+			BAlert* alert = new DockAlert(B_TRANSLATE("About Dock"),
 				B_TRANSLATE("Dock\n\n"
 					"Keeps your favorite applications and the ones you are "
 					"running one click away.\n\n"
@@ -692,7 +699,7 @@ DockView::MessageReceived(BMessage* message)
 					"away to remove it. Drop files on an icon to open them "
 					"with that application."),
 				B_TRANSLATE("OK"));
-			show_alert(alert);
+			alert->Go(NULL);
 			break;
 		}
 
@@ -1248,9 +1255,9 @@ DockView::_LaunchItem(DockItem* item, BMessage* refs)
 		BString text;
 		text.SetToFormat(B_TRANSLATE("%s could not be opened:\n%s"),
 			item->Name(), strerror(status));
-		BAlert* alert = new BAlert(B_TRANSLATE("Dock"), text.String(),
-			B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT);
-		show_alert(alert);
+		BAlert* alert = new DockAlert(B_TRANSLATE("Dock"), text.String(),
+			B_TRANSLATE("OK"), NULL, B_STOP_ALERT);
+		alert->Go(NULL);
 		return;
 	}
 
@@ -1606,18 +1613,18 @@ DockView::_ConfirmEmptyTrash()
 		return;
 	}
 
-	BAlert* alert = new BAlert(B_TRANSLATE("Empty Trash"),
+	BAlert* alert = new DockAlert(B_TRANSLATE("Empty Trash"),
 		B_TRANSLATE("Are you sure you want to permanently delete the items "
 			"in the Trash? This cannot be undone."),
-		B_TRANSLATE("Cancel"), B_TRANSLATE("Empty Trash"), NULL,
-		B_WIDTH_AS_USUAL, B_WARNING_ALERT);
+		B_TRANSLATE("Cancel"), B_TRANSLATE("Empty Trash"),
+		B_WARNING_ALERT);
 	alert->SetShortcut(0, B_ESCAPE);
 	fTrashAlert = BMessenger(alert);
 
 	// Doesn't wait for the answer, so the dock keeps working meanwhile.
 	fTrashInvoker.SetMessage(new BMessage(kMsgEmptyTrashReply));
 	fTrashInvoker.SetTarget(this);
-	show_alert(alert, &fTrashInvoker);
+	alert->Go(&fTrashInvoker);
 }
 
 
