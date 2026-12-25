@@ -1533,8 +1533,17 @@ move_to_trash(const entry_ref& ref)
 
 	BDirectory trash(trashPath.Path());
 	BString name = ref.name;
-	for (int32 i = 1; trash.Contains(name.String()); i++)
-		name.SetToFormat("%s %" B_PRId32, ref.name, i);
+	for (int32 i = 1; trash.Contains(name.String()); i++) {
+		BString number;
+		number.SetToFormat(" %" B_PRId32, i);
+		name = ref.name;
+		int32 maxLength = B_FILE_NAME_LENGTH - 1 - number.Length();
+		while (name.Length() > maxLength && name.CountChars() > 1)
+			name.TruncateChars(name.CountChars() - 1);
+		name.Truncate(maxLength);
+			// for names that aren't valid UTF-8
+		name << number;
+	}
 
 	status = entry.MoveTo(&trash, name.String());
 	if (status != B_OK)
