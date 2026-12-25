@@ -837,7 +837,7 @@ DockView::MouseMoved(BPoint where, uint32 transit,
 	// Drag and drop from Tracker
 	DockItem* dropTarget = NULL;
 	bool wantsPlaceholder = false;
-	if (dragMessage != NULL && fHovering) {
+	if (dragMessage != NULL && dragMessage->HasRef("refs") && fHovering) {
 		// Applications make room to be kept in the dock wherever they
 		// hover; magnified icons leave no gaps to aim for. Only the Trash
 		// takes them. Documents go to the icon they're over, to be opened
