@@ -47,7 +47,8 @@ for lib in "$PKG"/hpkg_-haiku.hpkg/contents/lib/*.so \
 done
 
 INCLUDES="-Isrc -Isrc/model -Isrc/preferences -Isrc/views"
-INCLUDES="$INCLUDES -I$HEADERS -I$HEADERS/private/interface"
+INCLUDES="$INCLUDES -I$HEADERS -I$HEADERS/private/interface \
+	-I$HEADERS/private/app"
 for dir in os os/app os/interface os/kernel os/locale os/storage os/support \
 		os/add-ons/tracker os/add-ons/graphics os/drivers; do
 	INCLUDES="$INCLUDES -I$HEADERS/$dir"
@@ -143,11 +144,12 @@ catalogs()
 link Dock resources/Dock.rdef \
 	DockApp DockWindow preferences/DockSettingsWindow \
 	preferences/IconChoiceView model/DockIcons model/DockItem \
-	model/DockSettings views/DockView
+	model/DockSettings model/WindowServer views/DockView
 
 link DockPreferences resources/DockPreferences.rdef \
 	preferences/DockPreferencesApp preferences/DockSettingsWindow \
-	preferences/IconChoiceView model/DockIcons model/DockSettings
+	preferences/IconChoiceView model/DockIcons model/DockSettings \
+	model/WindowServer
 
 rm -rf "$OUT/catalogs"
 catalogs Dock x-vnd.Renku-Dock

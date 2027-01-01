@@ -8,6 +8,7 @@
 
 #include <Entry.h>
 #include <OS.h>
+#include <Rect.h>
 #include <String.h>
 
 #include <vector>
@@ -60,6 +61,13 @@ public:
 	static	void				SetOwnIcon(int32 icon);
 
 			int32				WindowToken() const { return fWindowToken; }
+			void				LoadPicture();
+			void				UnloadPicture();
+			const BBitmap*		Picture() const { return fPicture; }
+				// of a minimized window, NULL when there is none
+			BRect				PictureFrame() const
+									{ return fPictureFrame; }
+				// the part of the bitmap that it takes up
 
 			bool				IsPinned() const { return fPinned; }
 			void				SetPinned(bool pinned) { fPinned = pinned; }
@@ -100,6 +108,8 @@ private:
 			BString				fName;
 			BBitmap*			fIcon;
 			BBitmap*			fDarkIcon;
+			BBitmap*			fPicture;
+			BRect				fPictureFrame;
 			bool				fPinned;
 			int32				fWindowToken;
 

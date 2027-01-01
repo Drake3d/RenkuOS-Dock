@@ -206,6 +206,9 @@ DockSettings::ArchiveAppearance(BMessage& message) const
 	message.RemoveName("show indicators");
 	message.RemoveName("show recents");
 	message.RemoveName("app icon");
+	message.RemoveName("see through");
+	message.RemoveName("transparency");
+	message.RemoveName("window pictures");
 	message.AddInt32("icon size", iconSize);
 	message.AddInt32("magnification", magnification);
 	message.AddBool("auto hide", autoHide);
@@ -215,6 +218,9 @@ DockSettings::ArchiveAppearance(BMessage& message) const
 	message.AddBool("show indicators", showIndicators);
 	message.AddBool("show recents", showRecents);
 	message.AddInt32("app icon", appIcon);
+	message.AddBool("see through", seeThrough);
+	message.AddInt32("transparency", transparency);
+	message.AddBool("window pictures", windowPictures);
 }
 
 
@@ -241,6 +247,9 @@ DockSettings::UnarchiveAppearance(const BMessage& message)
 	showIndicators = message.GetBool("show indicators", showIndicators);
 	showRecents = message.GetBool("show recents", showRecents);
 	appIcon = message.GetInt32("app icon", appIcon);
+	seeThrough = message.GetBool("see through", seeThrough);
+	transparency = message.GetInt32("transparency", transparency);
+	windowPictures = message.GetBool("window pictures", windowPictures);
 	_Sanitize();
 }
 
@@ -257,6 +266,9 @@ DockSettings::SetAppearanceDefaults()
 	showIndicators = true;
 	showRecents = false;
 	appIcon = 0;
+	seeThrough = false;
+	transparency = kDefaultTransparency;
+	windowPictures = true;
 }
 
 
@@ -289,4 +301,8 @@ DockSettings::_Sanitize()
 		position = DOCK_POSITION_BOTTOM;
 	if (appIcon < 0 || appIcon >= DOCK_ICON_COUNT)
 		appIcon = 0;
+	if (transparency < 0)
+		transparency = 0;
+	if (transparency > kMaxTransparency)
+		transparency = kMaxTransparency;
 }

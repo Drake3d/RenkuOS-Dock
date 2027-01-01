@@ -1,8 +1,9 @@
-1	english	x-vnd.Renku-DockPreferences	1380694903
+1	English	x-vnd.Renku-DockPreferences	865070198
 Show recent applications in Dock	DockSettingsWindow		Show recent applications in Dock
 Dock icon	DockSettingsWindow		Dock icon
 Animate opening applications	DockSettingsWindow		Animate opening applications
 Small	DockSettingsWindow		Small
+Lava lamp	DockSettingsWindow		Lava lamp
 Window title bar double-click action	DockSettingsWindow		Window title bar double-click action
 Show indicators for open applications	DockSettingsWindow		Show indicators for open applications
 Dock settings	DockSettingsWindow		Dock settings
@@ -10,15 +11,17 @@ App tiles	DockIcons		App tiles
 Bottom	DockSettingsWindow		Bottom
 Large	DockSettingsWindow		Large
 Dock	System name		Dock
-Start Dock at login	DockSettingsWindow		Start Dock at login
 Zoom	DockSettingsWindow		Zoom
+Start Dock at login	DockSettingsWindow		Start Dock at login
 Minimized window animation	DockSettingsWindow		Minimized window animation
 Dock position on screen	DockSettingsWindow		Dock position on screen
 Off	DockSettingsWindow		Off
-Genie effect	DockSettingsWindow		Genie effect
+None	DockSettingsWindow		None
+Show pictures of minimized windows	DockSettingsWindow		Show pictures of minimized windows
 Size	DockSettingsWindow		Size
 Top	DockSettingsWindow		Top
 Do nothing	DockSettingsWindow		Do nothing
+Clear	DockSettingsWindow		Clear
 Minimize	DockSettingsWindow		Minimize
 Defaults	DockSettingsWindow		Defaults
 Rising dots	DockIcons		Rising dots
@@ -28,4 +31,7 @@ Coming in a future version: this needs support in the window server.	DockSetting
 Magnification	DockSettingsWindow		Magnification
 Automatically hide and show the Dock	DockSettingsWindow		Automatically hide and show the Dock
 Right	DockSettingsWindow		Right
-Scale effect	DockSettingsWindow		Scale effect
+See-through Dock	DockSettingsWindow		See-through Dock
+Solid	DockSettingsWindow		Solid
+Live transparency, window pictures and the lava lamp need the\ncompositor: turn it on in Appearance, then restart.	DockSettingsWindow		Live transparency, window pictures and the lava lamp need the\ncompositor: turn it on in Appearance, then restart.
+Transparency	DockSettingsWindow		Transparency

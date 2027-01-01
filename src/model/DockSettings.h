@@ -71,6 +71,12 @@ public:
 				// a section with recently used applications
 			int32				appIcon;
 				// a dock_icon, from DockIcons.h
+			bool				seeThrough;
+				// off: a frosted shelf
+			int32				transparency;
+				// of a see-through shelf: 0 (solid) to 100 (clear)
+			bool				windowPictures;
+				// on the tiles of minimized windows
 			std::vector<PinnedApp> pinned;
 
 	static	const int32			kMinIconSize = 24;
@@ -78,6 +84,8 @@ public:
 	static	const int32			kMaxMagnifiedSize = 192;
 	static	const int32			kMaxMagnification = 100;
 	static	const int32			kDefaultMagnification = 30;
+	static	const int32			kMaxTransparency = 100;
+	static	const int32			kDefaultTransparency = 50;
 	static	const int32			kMaxRecents = 3;
 
 private:

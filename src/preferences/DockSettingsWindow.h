@@ -43,6 +43,7 @@ public:
 
 	virtual	void				MessageReceived(BMessage* message);
 	virtual	bool				QuitRequested();
+	virtual	void				WindowActivated(bool active);
 
 private:
 			void				_Init();
@@ -62,9 +63,13 @@ private:
 			DockSettings		fSettings;
 
 			BMenuField*			fPositionField;
+			BMenuField*			fAnimationField;
 			BSlider*			fSizeSlider;
 			BSlider*			fMagnifySlider;
+			BSlider*			fTransparencySlider;
+			BCheckBox*			fSeeThroughBox;
 			BCheckBox*			fMinimizeIntoAppBox;
+			BCheckBox*			fWindowPicturesBox;
 			BCheckBox*			fStartAtLoginBox;
 			BCheckBox*			fAutoHideBox;
 			BCheckBox*			fAnimateLaunchBox;

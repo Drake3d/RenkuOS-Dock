@@ -35,11 +35,13 @@
 #include <VolumeRoster.h>
 #include <Window.h>
 
+#include <be_apps/Tracker/Background.h>
 #include <WindowInfo.h>
 
 #include "DockIcons.h"
 #include "DockItem.h"
 #include "DockSettingsWindow.h"
+#include "WindowServer.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -56,6 +58,7 @@ static const window_feel kWindowScreenFeel = window_feel(1026);
 
 enum {
 	kMsgAnimate			= 'dkAn',
+	kMsgRedraw			= 'dkRw',
 	kMsgAutoHide		= 'dkAh',
 	kMsgRecapture		= 'dkRc',
 	kMsgRecaptureDone	= 'dkRd',
@@ -104,6 +107,9 @@ static const bigtime_t kReorderEaseTime = 260000;
 static const bigtime_t kWindowPollInterval = 600000;
 static const bigtime_t kDeskbarPollInterval = 1000000;
 	// Deskbar doesn't announce when it moves or resizes either
+static const bigtime_t kPictureCheckTime = 60000000;
+	// how long after the start, or a change of it, the desktop's picture may
+	// take to appear
 static const bigtime_t kDeskbarReplyTimeout = 100000;
 	// RenkuOS doesn't announce minimized windows, so the dock looks
 
@@ -368,7 +374,9 @@ DockView::DockView()
 	fDragging(false),
 	fDragRemoves(false),
 	fDropTarget(NULL),
-	fMenuOpen(false)
+	fMenuOpen(false),
+	fRedrawPending(false),
+	fCheckPictureUntil(0)
 {
 	SetViewColor(B_TRANSPARENT_COLOR);
 	fSettings.Load();
@@ -423,12 +431,22 @@ DockView::AttachedToWindow()
 	if (trashEntry.GetNodeRef(&fTrashNode) == B_OK)
 		watch_node(&fTrashNode, B_WATCH_ATTR, BMessenger(this));
 
+	// Tracker keeps the desktop's picture in an attribute of its folder. At
+	// login, Dock may be there before Tracker has drawn it.
+	BPath desktop;
+	BEntry desktopEntry;
+	if (find_directory(B_DESKTOP_DIRECTORY, &desktop) == B_OK
+		&& desktopEntry.SetTo(desktop.Path()) == B_OK
+		&& desktopEntry.GetNodeRef(&fDesktopNode) == B_OK)
+		watch_node(&fDesktopNode, B_WATCH_ATTR, BMessenger(this));
+	fCheckPictureUntil = system_time() + kPictureCheckTime;
+
 	_FetchDeskbarFrame();
 	BMessage checkDeskbar(kMsgCheckDeskbar);
 	fDeskbarRunner = new BMessageRunner(BMessenger(this), &checkDeskbar,
 		kDeskbarPollInterval);
 
-	_AllocateBuffers();
+	_UpdateSeeThrough();
 	// The window is still hidden, so the whole strip can be captured.
 	_CaptureBackground(true);
 	_UpdateFrame();
@@ -482,6 +500,11 @@ DockView::MessageReceived(BMessage* message)
 			_Animate();
 			break;
 
+		case kMsgRedraw:
+			fRedrawPending = false;
+			Draw(Bounds());
+			break;
+
 		case kMsgPollWindows:
 			_UpdateMinimizedWindows();
 			break;
@@ -499,9 +522,10 @@ DockView::MessageReceived(BMessage* message)
 			} else if (moved) {
 				_UpdateFrame();
 				_Layout();
-				Invalidate();
+				_Redraw();
 			}
 			_RefreshStrip();
+			_CheckDesktopPicture();
 			break;
 		}
 
@@ -514,9 +538,16 @@ DockView::MessageReceived(BMessage* message)
 			break;
 
 		case B_NODE_MONITOR:
+			if (message->GetInt64("node", -1) == fDesktopNode.node
+				&& message->GetInt32("device", -1) == fDesktopNode.device) {
+				if (strcmp(message->GetString("attr", ""), B_BACKGROUND_INFO)
+						== 0)
+					fCheckPictureUntil = system_time() + kPictureCheckTime;
+				break;
+			}
 			if (fTrash != NULL) {
 				fTrash->ReloadIcon();
-				Invalidate();
+				_Redraw();
 			}
 			break;
 
@@ -533,6 +564,8 @@ DockView::MessageReceived(BMessage* message)
 			GetMouse(&where, &buttons, false);
 			ConvertToScreen(&where);
 			BRect zone = Window()->Frame();
+			if (_IsSeeThrough())
+				zone = ConvertToScreen(fShelf);
 			switch (fSettings.position) {
 				case DOCK_POSITION_TOP:
 					zone.top = fScreenFrame.top + fEdgeOffset;
@@ -559,6 +592,11 @@ DockView::MessageReceived(BMessage* message)
 
 		case kMsgRecapture:
 		{
+			if (_IsSeeThrough()) {
+				// Nothing to capture, so the window can stay where it is.
+				Looper()->PostMessage(kMsgRecaptureDone, this);
+				break;
+			}
 			Window()->Hide();
 			BMessage done(kMsgRecaptureDone);
 			BMessageRunner::StartSending(BMessenger(this), &done, 120000, 1);
@@ -571,7 +609,7 @@ DockView::MessageReceived(BMessage* message)
 			_Layout();
 			if (Window()->IsHidden())
 				Window()->Show();
-			Invalidate();
+			_Redraw();
 			break;
 
 		case kMsgOpenItem:
@@ -731,7 +769,7 @@ DockView::MouseDown(BPoint where)
 	fDragRemoves = false;
 	SetMouseEventMask(B_POINTER_EVENTS,
 		B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
-	Invalidate();
+	_Redraw();
 }
 
 
@@ -760,7 +798,7 @@ DockView::MouseUp(BPoint where)
 		_ActivateItem(item);
 
 	_SyncHover();
-	Invalidate();
+	_Redraw();
 }
 
 
@@ -813,7 +851,7 @@ DockView::MouseMoved(BPoint where, uint32 transit,
 				_UpdateSeparators();
 			}
 			_StartAnimation();
-			Invalidate();
+			_Redraw();
 			return;
 		}
 	}
@@ -1433,7 +1471,7 @@ DockView::_ShowContextMenu(DockItem* item, BPoint where)
 
 	fMenuOpen = true;
 	fLabelItem = NULL;
-	Invalidate();
+	_Redraw();
 
 	// Open above the dock rather than over it.
 	float menuWidth = 0;
@@ -2071,6 +2109,27 @@ DockView::_NeedsHeadroom() const
 }
 
 
+bool
+DockView::_IsSeeThrough() const
+{
+	// The window server shows what's behind the dock. Otherwise the dock
+	// draws a picture of it that it takes now and then.
+	return fSettings.seeThrough && has_compositor();
+}
+
+
+void
+DockView::_UpdateSeeThrough()
+{
+	uint32 flags = Window()->Flags() & ~kTransparentWindow;
+	if (_IsSeeThrough())
+		flags |= kTransparentWindow;
+	if (flags != Window()->Flags())
+		Window()->SetFlags(flags);
+	_AllocateBuffers();
+}
+
+
 void
 DockView::_UpdateFrame()
 {
@@ -2085,6 +2144,13 @@ DockView::_UpdateFrame()
 	if (fHidden && fHideProgress >= 1.0f) {
 		frame = _EdgeFrame(center - half, center + half, fEdgeOffset,
 			kStripHeight);
+	} else if (_IsSeeThrough()) {
+		// The window server blanks a see-through window while its size
+		// changes, so it always has the room that the dock could need.
+		// Clear parts don't get in the way of what's behind them.
+		frame = _EdgeFrame(std::min(center - half, fSpanStart),
+			std::max(center + half, fSpanEnd), fEdgeOffset + kBottomGap,
+			_ShelfHeight() + _Headroom());
 	} else {
 		bool expanded = _NeedsHeadroom();
 		float side = expanded ? _SideRoom() : 0;
@@ -2125,7 +2191,7 @@ DockView::_UpdateFrame()
 		Flush();
 	}
 	_Layout();
-	Invalidate();
+	_Redraw();
 }
 
 
@@ -2150,10 +2216,12 @@ DockView::_ShiftPicture(BRect from, BRect to)
 	for (int32 y = 0; y < oldHeight; y++)
 		memcpy(&old[y * oldRow], bits + y * bpr, oldRow);
 
+	if (_IsSeeThrough())
+		_ClearBuffer();
 	const uint8* background = (const uint8*)fBackground->Bits()
 		+ (int32)(to.top - fBackgroundFrame.top) * fBackground->BytesPerRow()
 		+ (int32)(to.left - fBackgroundFrame.left) * 4;
-	for (int32 y = 0; y <= to.IntegerHeight(); y++) {
+	for (int32 y = 0; !_IsSeeThrough() && y <= to.IntegerHeight(); y++) {
 		memcpy(bits + y * bpr, background + y * fBackground->BytesPerRow(),
 			(to.IntegerWidth() + 1) * 4);
 	}
@@ -2194,7 +2262,8 @@ DockView::_AllocateBuffers()
 	delete fBuffer;
 	fBackground = new BBitmap(bounds, B_RGB32);
 	fBlurred = new BBitmap(bounds, B_RGB32);
-	fBuffer = new BBitmap(bounds, B_BITMAP_ACCEPTS_VIEWS, B_RGB32);
+	fBuffer = new BBitmap(bounds, B_BITMAP_ACCEPTS_VIEWS,
+		_IsSeeThrough() ? B_RGBA32 : B_RGB32);
 	fBufferFrame = BRect();
 		// nothing drawn yet
 	fBufferView = new BView(bounds, "buffer", 0, B_WILL_DRAW);
@@ -2293,7 +2362,7 @@ DockView::_UpdateDeskbarClearance()
 void
 DockView::_CaptureBackground(bool everything)
 {
-	if (fBackground == NULL)
+	if (fBackground == NULL || _IsSeeThrough())
 		return;
 
 	BScreen screen(Window());
@@ -2344,6 +2413,72 @@ DockView::_CaptureBackground(bool everything)
 
 	delete shot;
 	_BlurBackground();
+	if (everything) {
+		_FetchNeighborLine(fCapturedLine);
+		fLastLine.clear();
+	}
+}
+
+
+void
+DockView::_FetchNeighborLine(std::vector<uint32>& line) const
+{
+	// The pixels right beside the shelf, along the middle half of the edge
+	line.clear();
+	float start = _IsVertical() ? fScreenFrame.top : fScreenFrame.left;
+	float end = _IsVertical() ? fScreenFrame.bottom : fScreenFrame.right;
+	float quarter = floorf((end - start) / 4);
+	BRect area = _EdgeFrame(start + quarter, end - quarter,
+		fEdgeOffset + kBottomGap + _ShelfHeight() + 2, 1);
+
+	BScreen screen(Window());
+	BBitmap* shot = NULL;
+	if (screen.GetBitmap(&shot, false, &area) != B_OK || shot == NULL)
+		return;
+
+	BBitmap pixels(shot->Bounds(), B_RGB32);
+	if (pixels.InitCheck() == B_OK && pixels.ImportBits(shot) == B_OK) {
+		int32 width = pixels.Bounds().IntegerWidth() + 1;
+		int32 height = pixels.Bounds().IntegerHeight() + 1;
+		for (int32 y = 0; y < height; y++) {
+			const uint32* row = (const uint32*)((const uint8*)pixels.Bits()
+				+ y * pixels.BytesPerRow());
+			for (int32 x = 0; x < width; x++)
+				line.push_back(row[x] & 0xffffff);
+		}
+	}
+	delete shot;
+}
+
+
+void
+DockView::_CheckDesktopPicture()
+{
+	// What's under the dock itself can only be captured with the dock out of
+	// the way. So that's done once the desktop beside it has changed since,
+	// and stopped changing.
+	if (_IsSeeThrough() || system_time() > fCheckPictureUntil || fHidden
+		|| fMenuOpen || fPressedItem != NULL || _NeedsHeadroom()
+		|| Window()->IsHidden())
+		return;
+
+	std::vector<uint32> line;
+	_FetchNeighborLine(line);
+	bool settled = !line.empty() && line == fLastLine;
+	fLastLine = line;
+	if (!settled)
+		return;
+
+	size_t changed = line.size();
+	if (line.size() == fCapturedLine.size()) {
+		changed = 0;
+		for (size_t i = 0; i < line.size(); i++) {
+			if (line[i] != fCapturedLine[i])
+				changed++;
+		}
+	}
+	if (changed > line.size() / 4)
+		Looper()->PostMessage(kMsgRecapture, this);
 }
 
 
@@ -2353,7 +2488,8 @@ DockView::_RefreshStrip()
 	// The strip that's left of the hidden dock covers what is below it, and
 	// the window server can't tell what that is. Repeat the line next to the
 	// strip instead, so it doesn't stand out when windows come and go.
-	if (fBackground == NULL || !fHidden || fHideProgress < 1.0f)
+	if (fBackground == NULL || _IsSeeThrough() || !fHidden
+		|| fHideProgress < 1.0f)
 		return;
 
 	BRect strip = Window()->Frame();
@@ -2411,7 +2547,7 @@ DockView::_RefreshStrip()
 	delete shot;
 
 	if (changed)
-		Invalidate();
+		_Redraw();
 }
 
 
@@ -2529,7 +2665,7 @@ DockView::_Animate()
 	if (fHovering && !fDragging && !fMenuOpen && fDropTarget == NULL
 		&& fPlaceholder == NULL)
 		fLabelItem = _ItemAt(fMouse, false);
-	Invalidate();
+	_Redraw();
 
 	if (!active && !fDragging) {
 		delete fAnimationRunner;
@@ -2576,7 +2712,7 @@ DockView::_UpdateHover(BPoint where)
 		label = _ItemAt(fMouse, false);
 	if (label != fLabelItem) {
 		fLabelItem = label;
-		Invalidate();
+		_Redraw();
 	}
 
 	_StartAnimation();
@@ -2634,15 +2770,37 @@ DockView::_Reveal()
 
 
 void
+DockView::_Redraw()
+{
+	if (!_IsSeeThrough()) {
+		Invalidate();
+		return;
+	}
+
+	// The window server clears a see-through window before it asks it to
+	// draw. That shows when drawing takes long, and for that time the
+	// pointer isn't on the dock. So put the new picture over the old one
+	// instead, once for all that changes until the message arrives.
+	if (!fRedrawPending)
+		fRedrawPending = Looper()->PostMessage(kMsgRedraw, this) == B_OK;
+}
+
+
+void
 DockView::_Render(BView* view)
 {
 	BRect bounds = Bounds();
 	BRect frame = Window()->Frame();
 
-	view->SetDrawingMode(B_OP_COPY);
-	BRect source = frame.OffsetByCopy(-fBackgroundFrame.left,
-		-fBackgroundFrame.top);
-	view->DrawBitmap(fBackground, source, bounds);
+	if (_IsSeeThrough()) {
+		view->Sync();
+		_ClearBuffer();
+	} else {
+		view->SetDrawingMode(B_OP_COPY);
+		BRect source = frame.OffsetByCopy(-fBackgroundFrame.left,
+			-fBackgroundFrame.top);
+		view->DrawBitmap(fBackground, source, bounds);
+	}
 
 	if (fHidden && fHideProgress >= 1.0f)
 		return;
@@ -2671,8 +2829,7 @@ DockView::_Render(BView* view)
 		if (icon != NULL) {
 			if (fDragRemoves)
 				view->BeginLayer(110);
-			view->SetDrawingMode(B_OP_ALPHA);
-			view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+			_SetAlphaMode(view);
 			view->DrawBitmap(icon, icon->Bounds(), rect,
 				B_FILTER_BITMAP_BILINEAR);
 			if (fDragRemoves)
@@ -2684,6 +2841,50 @@ DockView::_Render(BView* view)
 	}
 
 	view->PopState();
+}
+
+
+void
+DockView::_ClearBuffer()
+{
+	// The window server may not have copied the last picture out of it yet.
+	Sync();
+
+	uint32* bits = (uint32*)fBuffer->Bits();
+	std::fill(bits, bits + fBuffer->BitsLength() / 4, 0);
+
+	// Mouse events where a window is entirely clear go to what's behind it.
+	// That's right around the shelf, but not for the strip that brings a
+	// hidden dock back, nor between magnified icons: one step from clear
+	// keeps those, and can't be seen.
+	if (!fHidden && !fHovering && !fDragging)
+		return;
+
+	BRect area = Bounds();
+	if (!fHidden || fHideProgress < 1.0f) {
+		area = area & _MapRect(fShelfStart, fShelfEnd, 0, _ShelfHeight()
+			+ fSettings.MagnifiedSize() - fSettings.iconSize);
+	}
+	area = area & fBuffer->Bounds();
+	if (!area.IsValid())
+		return;
+	int32 left = (int32)area.left;
+	int32 right = (int32)area.right;
+	for (int32 y = (int32)area.top; y <= (int32)area.bottom; y++) {
+		uint32* row = (uint32*)((uint8*)fBuffer->Bits()
+			+ y * fBuffer->BytesPerRow());
+		std::fill(row + left, row + right + 1, 0x01000000);
+	}
+}
+
+
+void
+DockView::_SetAlphaMode(BView* view) const
+{
+	// B_ALPHA_OVERLAY makes the pixels it draws on opaque.
+	view->SetDrawingMode(B_OP_ALPHA);
+	view->SetBlendingMode(B_PIXEL_ALPHA,
+		_IsSeeThrough() ? B_ALPHA_COMPOSITE : B_ALPHA_OVERLAY);
 }
 
 
@@ -2700,19 +2901,26 @@ DockView::_DrawShelf(BView* view, BRect shelf)
 	view->ClipToShape(&shape);
 
 	// frosted glass: the blurred desktop, tinted with the panel color
-	BRect source = shelf;
-	ConvertToScreen(&source);
-	source.OffsetBy(-fBackgroundFrame.left, -fBackgroundFrame.top);
-	view->SetDrawingMode(B_OP_COPY);
-	view->DrawBitmap(fBlurred, source, shelf);
+	if (!_IsSeeThrough()) {
+		BRect source = shelf;
+		ConvertToScreen(&source);
+		source.OffsetBy(-fBackgroundFrame.left, -fBackgroundFrame.top);
+		view->SetDrawingMode(B_OP_COPY);
+		view->DrawBitmap(fBlurred, source, shelf);
+	}
 
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	_SetAlphaMode(view);
 	rgb_color top = mix(panel, dark ? make_color(0, 0, 0) : make_color(255,
 		255, 255), 0.25f);
 	top.alpha = dark ? 170 : 150;
 	rgb_color bottom = panel;
 	bottom.alpha = dark ? 200 : 185;
+	if (fSettings.seeThrough) {
+		bottom.alpha = 255 - 255 * fSettings.transparency
+			/ DockSettings::kMaxTransparency;
+		// The lighter end lets a bit more through, but not when it's solid.
+		top.alpha = bottom.alpha - bottom.alpha * (255 - bottom.alpha) / 1024;
+	}
 	// lighter towards the middle of the screen
 	BGradientLinear gradient(
 		_MapPoint(fShelfStart, fShelfNear + _ShelfHeight() - 1),
@@ -2723,8 +2931,7 @@ DockView::_DrawShelf(BView* view, BRect shelf)
 	view->PopState();
 
 	// a light inner edge and a darker outline
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	_SetAlphaMode(view);
 	view->SetPenSize(1.0f);
 	view->SetHighColor(255, 255, 255, dark ? 36 : 120);
 	view->StrokeRoundRect(shelf.InsetByCopy(1, 1), kCornerRadius - 1,
@@ -2744,8 +2951,7 @@ DockView::_DrawItem(BView* view, DockItem* item)
 
 	if (item->Kind() == DOCK_ITEM_SEPARATOR) {
 		text.alpha = (uint8)(90 * item->visibility);
-		view->SetDrawingMode(B_OP_ALPHA);
-		view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+		_SetAlphaMode(view);
 		view->SetHighColor(text);
 		float along = floorf(item->drawCenter) + 0.5f;
 		view->StrokeLine(_MapPoint(along, fShelfNear + 8),
@@ -2762,11 +2968,30 @@ DockView::_DrawItem(BView* view, DockItem* item)
 	const BBitmap* icon = pressed || item == fDropTarget
 		? item->DarkIcon() : item->Icon();
 
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
-	if (item->Kind() == DOCK_ITEM_WINDOW) {
-		// A minimized window: its application's icon on a small window.
-		// RenkuOS has no way to picture a hidden window's contents.
+	_SetAlphaMode(view);
+	if (item->Picture() != NULL) {
+		// A minimized window's picture, with its application's icon in the
+		// corner
+		BRect source = item->PictureFrame();
+		float scale = std::min(rect.Width() / (source.Width() + 1),
+			rect.Height() / (source.Height() + 1));
+		float width = (source.Width() + 1) * scale;
+		float height = (source.Height() + 1) * scale;
+		BRect frame(0, 0, width, height);
+		frame.OffsetTo(rect.left + (rect.Width() - width) / 2,
+			rect.top + (rect.Height() - height) / 2);
+		view->DrawBitmap(item->Picture(), source, frame,
+			B_FILTER_BITMAP_BILINEAR);
+		if (pressed) {
+			view->SetHighColor(0, 0, 0, 90);
+			view->FillRect(frame);
+		}
+		float badge = rect.Width() * 0.42f;
+		rect.Set(rect.right - badge, rect.bottom - badge, rect.right,
+			rect.bottom);
+	} else if (item->Kind() == DOCK_ITEM_WINDOW) {
+		// A minimized window without a picture: its application's icon on a
+		// small window
 		BRect frame = rect.InsetByCopy(rect.Width() * 0.04f,
 			rect.Height() * 0.12f);
 		rgb_color paper = ui_color(B_DOCUMENT_BACKGROUND_COLOR);
@@ -2858,8 +3083,7 @@ DockView::_DrawLabel(BView* view, DockItem* item)
 	rgb_color text = ui_color(B_TOOL_TIP_TEXT_COLOR);
 	background.alpha = 235;
 
-	view->SetDrawingMode(B_OP_ALPHA);
-	view->SetBlendingMode(B_PIXEL_ALPHA, B_ALPHA_OVERLAY);
+	_SetAlphaMode(view);
 	view->SetHighColor(background);
 	view->FillRoundRect(label, 6, 6);
 
@@ -2919,6 +3143,8 @@ DockView::_ApplySettings(const DockSettings& settings)
 	bool recents = settings.showRecents != fSettings.showRecents;
 	bool windows = settings.minimizeIntoApp != fSettings.minimizeIntoApp;
 	bool icon = settings.appIcon != fSettings.appIcon;
+	bool pictures = settings.windowPictures != fSettings.windowPictures;
+	bool wasSeeThrough = _IsSeeThrough();
 
 	fSettings.iconSize = settings.iconSize;
 	fSettings.magnification = settings.magnification;
@@ -2929,6 +3155,9 @@ DockView::_ApplySettings(const DockSettings& settings)
 	fSettings.showIndicators = settings.showIndicators;
 	fSettings.showRecents = settings.showRecents;
 	fSettings.appIcon = settings.appIcon;
+	fSettings.seeThrough = settings.seeThrough;
+	fSettings.transparency = settings.transparency;
+	fSettings.windowPictures = settings.windowPictures;
 	fSettings.Save();
 
 	if (icon) {
@@ -2943,9 +3172,15 @@ DockView::_ApplySettings(const DockSettings& settings)
 	}
 	if (recents)
 		_UpdateRecents();
-	if (windows)
+	if (pictures) {
+		for (size_t i = 0; i < fItems.size(); i++) {
+			if (!fSettings.windowPictures)
+				fItems[i]->UnloadPicture();
+		}
+	}
+	if (windows || pictures)
 		_UpdateWindowPolling();
-	Invalidate();
+	_Redraw();
 
 	if (moved) {
 		fHovering = false;
@@ -2958,8 +3193,8 @@ DockView::_ApplySettings(const DockSettings& settings)
 			fItems[i]->drawCenter = -1;
 	}
 
-	if (geometry) {
-		_AllocateBuffers();
+	if (geometry || _IsSeeThrough() != wasSeeThrough) {
+		_UpdateSeeThrough();
 		Looper()->PostMessage(kMsgRecapture, this);
 	}
 
@@ -3073,6 +3308,10 @@ DockView::_UpdateRecents()
 void
 DockView::_UpdateWindowPolling()
 {
+	// Before windows get minimized, as their pictures are gone after that
+	keep_window_pictures(!fSettings.minimizeIntoApp
+		&& fSettings.windowPictures);
+
 	if (!fSettings.minimizeIntoApp) {
 		if (fWindowRunner == NULL) {
 			BMessage poll(kMsgPollWindows);
@@ -3125,6 +3364,8 @@ DockView::_UpdateMinimizedWindows()
 							apps[a]->Signature(), team, info->server_token,
 							info->name);
 						tile->id = fNextId++;
+						if (fSettings.windowPictures)
+							tile->LoadPicture();
 						fItems.insert(fItems.begin() + _IndexOf(fTrash), tile);
 						changed = true;
 					}

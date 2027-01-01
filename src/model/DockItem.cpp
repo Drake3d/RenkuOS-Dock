@@ -6,6 +6,8 @@
 
 #include "DockItem.h"
 
+#include <string.h>
+
 #include <algorithm>
 
 #include <Bitmap.h>
@@ -19,6 +21,7 @@
 
 #include "DockIcons.h"
 #include "DockSettings.h"
+#include "WindowServer.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -50,6 +53,7 @@ DockItem::DockItem(dock_item_kind kind)
 	fKind(kind),
 	fIcon(NULL),
 	fDarkIcon(NULL),
+	fPicture(NULL),
 	fPinned(false),
 	fWindowToken(-1)
 {
@@ -81,6 +85,7 @@ DockItem::DockItem(const entry_ref& ref, const char* signature)
 	fSignature(signature),
 	fIcon(NULL),
 	fDarkIcon(NULL),
+	fPicture(NULL),
 	fPinned(false),
 	fWindowToken(-1)
 {
@@ -108,6 +113,7 @@ DockItem::DockItem(const entry_ref& appRef, const char* signature,
 	fName(title),
 	fIcon(NULL),
 	fDarkIcon(NULL),
+	fPicture(NULL),
 	fPinned(false),
 	fWindowToken(windowToken)
 {
@@ -120,6 +126,37 @@ DockItem::~DockItem()
 {
 	delete fIcon;
 	delete fDarkIcon;
+	delete fPicture;
+}
+
+
+void
+DockItem::LoadPicture()
+{
+	if (fKind != DOCK_ITEM_WINDOW || fPicture != NULL)
+		return;
+
+	BBitmap* picture = new BBitmap(BRect(0, 0, kIconRenderSize - 1,
+		kIconRenderSize - 1), B_RGBA32);
+	BRect used;
+	if (picture->InitCheck() == B_OK)
+		memset(picture->Bits(), 0, picture->BitsLength());
+	if (picture->InitCheck() != B_OK
+		|| get_window_picture(fWindowToken, picture, used) != B_OK
+		|| !used.IsValid()) {
+		delete picture;
+		return;
+	}
+	fPicture = picture;
+	fPictureFrame = used & picture->Bounds();
+}
+
+
+void
+DockItem::UnloadPicture()
+{
+	delete fPicture;
+	fPicture = NULL;
 }
 
 

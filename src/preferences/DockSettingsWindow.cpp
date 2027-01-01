@@ -6,6 +6,8 @@
 
 #include "DockSettingsWindow.h"
 
+#include <math.h>
+
 #include <algorithm>
 
 #include <Application.h>
@@ -13,6 +15,7 @@
 #include <Button.h>
 #include <Catalog.h>
 #include <CheckBox.h>
+#include <GroupView.h>
 #include <LayoutBuilder.h>
 #include <MenuField.h>
 #include <MenuItem.h>
@@ -23,6 +26,7 @@
 
 #include "DockIcons.h"
 #include "IconChoiceView.h"
+#include "WindowServer.h"
 
 
 #undef B_TRANSLATION_CONTEXT
@@ -40,6 +44,10 @@ enum {
 	kMsgShowRecents		= 'dsSr',
 	kMsgAppIcon			= 'dsIc',
 	kMsgStartAtLogin	= 'dsLg',
+	kMsgSeeThrough		= 'dsSt',
+	kMsgTransparency	= 'dsTr',
+	kMsgWindowPictures	= 'dsWp',
+	kMsgAnimation		= 'dsAn',
 	kMsgDefaults		= 'dsDf'
 };
 
@@ -85,6 +93,19 @@ DockSettingsWindow::QuitRequested()
 
 
 void
+DockSettingsWindow::WindowActivated(bool active)
+{
+	// The minimize effect can also be changed in Appearance, and Dock may
+	// have been restarted.
+	if (active) {
+		_WatchDock();
+		_UpdateControls();
+	}
+	BWindow::WindowActivated(active);
+}
+
+
+void
 DockSettingsWindow::_Init()
 {
 	BPopUpMenu* positionMenu = new BPopUpMenu("position");
@@ -115,6 +136,21 @@ DockSettingsWindow::_Init()
 	fMagnifySlider->SetHashMarks(B_HASH_MARKS_BOTTOM);
 	fMagnifySlider->SetHashMarkCount(5);
 	fMagnifySlider->SetKeyIncrementValue(5);
+
+	fSeeThroughBox = new BCheckBox("see through",
+		B_TRANSLATE("See-through Dock"), new BMessage(kMsgSeeThrough));
+	fTransparencySlider = new BSlider("transparency",
+		B_TRANSLATE("Transparency"), new BMessage(kMsgTransparency), 0,
+		DockSettings::kMaxTransparency, B_HORIZONTAL);
+	fTransparencySlider->SetLimitLabels(B_TRANSLATE("Solid"),
+		B_TRANSLATE("Clear"));
+	fTransparencySlider->SetHashMarks(B_HASH_MARKS_BOTTOM);
+	fTransparencySlider->SetHashMarkCount(5);
+	fTransparencySlider->SetKeyIncrementValue(5);
+
+	fWindowPicturesBox = new BCheckBox("window pictures",
+		B_TRANSLATE("Show pictures of minimized windows"),
+		new BMessage(kMsgWindowPictures));
 
 	fMinimizeIntoAppBox = new BCheckBox("minimize into app",
 		B_TRANSLATE("Minimize windows into application icon"),
@@ -148,7 +184,8 @@ DockSettingsWindow::_Init()
 		new BMessage(kMsgDefaults));
 
 	// Grouped like the Dock panel in macOS: the sizes, where the Dock is and
-	// how windows minimize, and how it behaves.
+	// how windows minimize, and how it behaves. In two columns, to fit on
+	// small screens.
 	fSizeSlider->SetExplicitMinSize(BSize(be_plain_font->Size() * 14,
 		B_SIZE_UNSET));
 	fMagnifySlider->SetExplicitMinSize(BSize(be_plain_font->Size() * 14,
@@ -162,25 +199,49 @@ DockSettingsWindow::_Init()
 		.Add(fMagnifySlider)
 		.View());
 
-	// Future enhancements, shown but not yet available: on RenkuOS both are
-	// up to the window server, which has no minimize animation and always
-	// minimizes on a title bar double-click.
-	BMenuField* animationField = _FutureMenuField("minimize animation",
-		B_TRANSLATE("Genie effect"), B_TRANSLATE("Scale effect"), NULL);
+	// The window server's own effect, for the whole system
+	BPopUpMenu* animationMenu = new BPopUpMenu("minimize animation");
+	for (int32 i = 0; i < 2; i++) {
+		BMessage* message = new BMessage(kMsgAnimation);
+		message->AddBool("enabled", i == 1);
+		animationMenu->AddItem(new BMenuItem(i == 0 ? B_TRANSLATE("None")
+			: B_TRANSLATE("Lava lamp"), message));
+	}
+	fAnimationField = new BMenuField("minimize animation", NULL,
+		animationMenu);
+
+	// A future enhancement, shown but not yet available: on RenkuOS it's up
+	// to the window server, which always minimizes on a title bar
+	// double-click.
 	BMenuField* doubleClickField = _FutureMenuField("double-click action",
 		B_TRANSLATE("Minimize"), B_TRANSLATE("Zoom"),
 		B_TRANSLATE("Do nothing"));
-	BStringView* animationLabel = new BStringView("animation label",
-		B_TRANSLATE("Minimized window animation"));
 	BStringView* doubleClickLabel = new BStringView("double-click label",
 		B_TRANSLATE("Window title bar double-click action"));
-	animationLabel->SetHighUIColor(B_PANEL_TEXT_COLOR, B_DISABLED_MARK_TINT);
 	doubleClickLabel->SetHighUIColor(B_PANEL_TEXT_COLOR,
 		B_DISABLED_MARK_TINT);
-	const char* future = B_TRANSLATE("Coming in a future version: this "
-		"needs support in the window server.");
-	animationLabel->SetToolTip(future);
-	doubleClickLabel->SetToolTip(future);
+	doubleClickLabel->SetToolTip(B_TRANSLATE("Coming in a future version: "
+		"this needs support in the window server."));
+
+	BBox* lookBox = new BBox("look");
+	BGroupView* lookGroup = new BGroupView(B_VERTICAL);
+	BLayoutBuilder::Group<>(lookGroup)
+		.SetInsets(B_USE_DEFAULT_SPACING)
+		.AddGroup(B_HORIZONTAL, B_USE_BIG_SPACING)
+			.Add(fSeeThroughBox)
+			.Add(fTransparencySlider)
+		.End();
+	lookBox->AddChild(lookGroup);
+	if (!has_compositor()) {
+		BStringView* note = new BStringView("compositor note",
+			B_TRANSLATE("Live transparency, window pictures and the lava "
+				"lamp need the\ncompositor: turn it on in Appearance, then "
+				"restart."));
+		BFont font(be_plain_font);
+		font.SetSize(ceilf(font.Size() * 0.9f));
+		note->SetFont(&font);
+		lookGroup->AddChild(note);
+	}
 
 	BBox* placeBox = new BBox("placement");
 	placeBox->AddChild(BLayoutBuilder::Group<>(B_VERTICAL)
@@ -193,9 +254,10 @@ DockSettingsWindow::_Init()
 		.End()
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.AddGroup(B_HORIZONTAL)
-			.Add(animationLabel)
+			.Add(new BStringView("animation label",
+				B_TRANSLATE("Minimized window animation")))
 			.AddGlue()
-			.Add(animationField)
+			.Add(fAnimationField)
 		.End()
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.AddGroup(B_HORIZONTAL)
@@ -205,6 +267,7 @@ DockSettingsWindow::_Init()
 		.End()
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(fMinimizeIntoAppBox)
+		.Add(fWindowPicturesBox)
 		.View());
 
 	BBox* behaviorBox = new BBox("behavior");
@@ -234,10 +297,19 @@ DockSettingsWindow::_Init()
 
 	BLayoutBuilder::Group<>(this, B_VERTICAL)
 		.SetInsets(B_USE_WINDOW_SPACING)
-		.Add(sizeBox)
-		.Add(placeBox)
-		.Add(behaviorBox)
-		.Add(iconBox)
+		.AddGroup(B_HORIZONTAL)
+			.AddGroup(B_VERTICAL)
+				.Add(sizeBox)
+				.Add(lookBox)
+				.Add(placeBox)
+				.AddGlue()
+			.End()
+			.AddGroup(B_VERTICAL)
+				.Add(behaviorBox)
+				.Add(iconBox)
+				.AddGlue()
+			.End()
+		.End()
 		.AddGroup(B_HORIZONTAL)
 			.Add(fDefaultsButton)
 			.AddGlue()
@@ -280,7 +352,30 @@ DockSettingsWindow::MessageReceived(BMessage* message)
 		case kMsgMinimizeIntoApp:
 			fSettings.minimizeIntoApp
 				= fMinimizeIntoAppBox->Value() == B_CONTROL_ON;
+			_UpdateControls();
 			_SendSettings();
+			break;
+
+		case kMsgSeeThrough:
+			fSettings.seeThrough = fSeeThroughBox->Value() == B_CONTROL_ON;
+			_UpdateControls();
+			_SendSettings();
+			break;
+
+		case kMsgTransparency:
+			fSettings.transparency = fTransparencySlider->Value();
+			_SendSettings();
+			break;
+
+		case kMsgWindowPictures:
+			fSettings.windowPictures
+				= fWindowPicturesBox->Value() == B_CONTROL_ON;
+			_SendSettings();
+			break;
+
+		case kMsgAnimation:
+			// Like the start at login, not one of the dock's settings
+			set_minimize_effect(message->GetBool("enabled", false));
 			break;
 
 		case kMsgAnimateLaunch:
@@ -359,6 +454,17 @@ DockSettingsWindow::_UpdateControls()
 
 	fSizeSlider->SetValue(fSettings.iconSize);
 	fMagnifySlider->SetValue(fSettings.magnification);
+	fSeeThroughBox->SetValue(
+		fSettings.seeThrough ? B_CONTROL_ON : B_CONTROL_OFF);
+	fTransparencySlider->SetValue(fSettings.transparency);
+	fTransparencySlider->SetEnabled(fSettings.seeThrough);
+	fWindowPicturesBox->SetValue(
+		fSettings.windowPictures ? B_CONTROL_ON : B_CONTROL_OFF);
+	fWindowPicturesBox->SetEnabled(!fSettings.minimizeIntoApp);
+
+	bool effect = false;
+	fAnimationField->SetEnabled(get_minimize_effect(effect));
+	fAnimationField->Menu()->ItemAt(effect ? 1 : 0)->SetMarked(true);
 	fAutoHideBox->SetValue(fSettings.autoHide ? B_CONTROL_ON : B_CONTROL_OFF);
 	fMinimizeIntoAppBox->SetValue(
 		fSettings.minimizeIntoApp ? B_CONTROL_ON : B_CONTROL_OFF);

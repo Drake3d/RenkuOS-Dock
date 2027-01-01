@@ -3,7 +3,7 @@
 
 SubDir HAIKU_TOP src apps dock ;
 
-UsePrivateHeaders interface ;
+UsePrivateHeaders app interface ;
 
 SubDirHdrs $(SUBDIR) src ;
 SubDirHdrs $(SUBDIR) src model ;
@@ -24,6 +24,7 @@ Application Dock :
 	DockIcons.cpp
 	DockItem.cpp
 	DockSettings.cpp
+	WindowServer.cpp
 	DockView.cpp
 	: be localestub [ TargetLibsupc++ ]
 	: Dock.rdef
@@ -35,6 +36,7 @@ Application DockPreferences :
 	IconChoiceView.cpp
 	DockIcons.cpp
 	DockSettings.cpp
+	WindowServer.cpp
 	: be localestub [ TargetLibsupc++ ]
 	: DockPreferences.rdef
 	;

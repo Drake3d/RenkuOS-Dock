@@ -5,7 +5,7 @@ name			renku_dock
 version			@VERSION@-@REVISION@
 architecture	x86_64
 summary			"A macOS-style dock for RenkuOS"
-description		"Dock keeps your favorite applications and the ones you are running one click away, on a frosted shelf along an edge of the screen. Icons magnify under the pointer; running ones get a dot. Drag applications on to keep them, off to remove them, and drop files on an icon to open them. Its preference panel, Dock in the Preferences menu, sets the size, magnification, position, auto-hide and more."
+description		"Dock keeps your favorite applications and the ones you are running one click away, on a frosted shelf along an edge of the screen. Icons magnify under the pointer; running ones get a dot. Drag applications on to keep them, off to remove them, and drop files on an icon to open them. Its preference panel, Dock in the Preferences menu, sets the size, magnification, position, transparency, auto-hide and more. Live transparency and pictures of minimized windows need the compositor, which you turn on in the Appearance preferences."
 packager		"David Doane <drake3d@yahoo.com>"
 vendor			"RenkuOS"
 copyrights {

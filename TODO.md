@@ -27,9 +27,10 @@ milestone on GitHub:
 
 These need a change in RenkuOS itself (the app_server) first.
 
-- [ ] Real transparency for the shelf, once windows can be translucent
+- [x] Real transparency for the shelf, once windows can be translucent
   ([#2](https://github.com/Drake3d/RenkuOS-Dock/issues/2))
-- [ ] Minimized window animation: Genie effect, Scale effect
+- [ ] Minimized window animation into the dock: RenkuOS's lava lamp, which the
+  preferences can turn on, pours into the Deskbar
   ([#3](https://github.com/Drake3d/RenkuOS-Dock/issues/3))
 - [ ] Window title bar double-click action
   ([#4](https://github.com/Drake3d/RenkuOS-Dock/issues/4))

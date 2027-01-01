@@ -103,11 +103,16 @@ private:
 			BRect				_ScreenRectFor(const DockItem* item) const;
 
 	// window frame and background
+			bool				_IsSeeThrough() const;
+			void				_UpdateSeeThrough();
 			bool				_NeedsHeadroom() const;
 			void				_UpdateFrame();
 			bool				_ShiftPicture(BRect from, BRect to);
 			void				_CaptureBackground(bool everything);
 			void				_RefreshStrip();
+			void				_FetchNeighborLine(
+									std::vector<uint32>& line) const;
+			void				_CheckDesktopPicture();
 			void				_BlurBackground();
 			void				_AllocateBuffers();
 			bool				_FetchDeskbarFrame();
@@ -127,7 +132,10 @@ private:
 			void				_ShowSettings();
 
 	// drawing
+			void				_Redraw();
 			void				_Render(BView* view);
+			void				_ClearBuffer();
+			void				_SetAlphaMode(BView* view) const;
 			void				_DrawShelf(BView* view, BRect shelf);
 			void				_DrawItem(BView* view, DockItem* item);
 			void				_DrawLabel(BView* view, DockItem* item);
@@ -189,6 +197,14 @@ private:
 			bool				fDragRemoves;
 			DockItem*			fDropTarget;
 			bool				fMenuOpen;
+			bool				fRedrawPending;
+
+			node_ref			fDesktopNode;
+			bigtime_t			fCheckPictureUntil;
+			std::vector<uint32>	fCapturedLine;
+				// the desktop beside the dock at the last full capture
+			std::vector<uint32>	fLastLine;
+				// and when it was last looked at
 };
 
 

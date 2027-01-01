@@ -15,6 +15,7 @@ SRCS = \
 	src/model/DockIcons.cpp \
 	src/model/DockItem.cpp \
 	src/model/DockSettings.cpp \
+	src/model/WindowServer.cpp \
 	src/views/DockView.cpp
 RDEFS = resources/Dock.rdef
 
@@ -22,7 +23,8 @@ LOCAL_INCLUDE_PATHS = src src/model src/preferences src/views
 
 LIBS = be localestub $(STDCPPLIBS)
 SYSTEM_INCLUDE_PATHS = $(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY \
-	private/interface)
+	private/interface) \
+	$(shell findpaths -e B_FIND_PATH_HEADERS_DIRECTORY private/app)
 
 OPTIMIZE := FULL
 WARNINGS = ALL

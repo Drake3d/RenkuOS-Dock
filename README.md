@@ -19,8 +19,18 @@ the bottom, left, right or top edge of the screen.
 - **Drag** apps along the dock to reorder them, or up and away to remove them.
   Drop an app from Tracker onto the dock to pin it, drop files on an app to open
   them with it, or drop them on Trash.
-- **Frosted shelf**: RenkuOS windows can't be translucent, so the dock captures
-  the desktop behind itself and draws a blurred, tinted copy.
+- **Frosted shelf**: the dock captures the desktop behind itself and draws a
+  blurred, tinted copy.
+- **See-through shelf**: or let what's really behind the dock show, as clear
+  as you like.
+- **Pictures of minimized windows**: a minimized window can get its own tile,
+  showing what was in it.
+
+**The compositor must be on** for the live view behind a see-through shelf, the
+pictures of minimized windows and the lava lamp animation: turn on
+*Compositor* in the Appearance preferences and restart. It's off by default,
+and needs a recent RenkuOS. Everything else works without it; a see-through
+Dock then shows a blurred copy of the desktop, and the slider sets how much.
 
 ## Preferences
 
@@ -35,10 +45,18 @@ Tracker. It sets:
 - **Size** of the icons
 - **Magnification**, from *Off* up to *Large*, where the icon under the
   pointer grows to 192 pixels
+- **See-through Dock**: shows what is behind the shelf, live but not blurred,
+  with a **Transparency** slider from *Solid* to *Clear* (live with the
+  compositor on)
 - **Dock position on screen**: bottom, left, right or top
+- **Minimized window animation**: *None* or *Lava lamp*. This is RenkuOS's own
+  setting, also in Appearance, for all windows; they pour into the Deskbar.
+  Needs the compositor
 - **Minimize windows into application icon**: when off, each minimized
   window gets its own tile next to the Trash; click it to bring the window
-  back. RenkuOS can't picture a hidden window, so the tile shows the
+  back
+- **Show pictures of minimized windows**: what was in the window, on its tile.
+  Needs the compositor. When off, and for windows minimized before Dock started, the tile shows the
   application's icon on a small window
 - **Start Dock at login**, on unless you turn it off
 - **Automatically hide and show the Dock**
@@ -51,10 +69,9 @@ Tracker. It sets:
 
 ![A minimized window's tile](img/screenshot-minimized-window.png)
 
-*Minimized window animation* and *Window title bar double-click action* are
-on the panel but grayed out, as future enhancements: on RenkuOS both belong to
-the window server (app_server), which has no minimize animation yet and
-always minimizes on a title bar double-click.
+*Window title bar double-click action* is on the panel but grayed out, as a
+future enhancement: on RenkuOS it belongs to the window server (app_server),
+which always minimizes on a title bar double-click.
 
 ![Magnification at Max](img/screenshot-magnification.png)
 
@@ -133,7 +150,8 @@ This makes `objects/Dock` and `objects/DockPreferences`;
 `objects/renku_dock-<version>-x86_64.hpkg`, with the version from
 `packaging/VERSION`. On RenkuOS itself,
 run `make` for Dock and `make -f Makefile.preferences` for the preference
-panel. To build them in the tree, copy this folder to `src/apps/dock` and add
+panel; this needs the headers of a RenkuOS recent enough to have the
+compositor. To build them in the tree, copy this folder to `src/apps/dock` and add
 it to `src/apps/Jamfile`.
 
 ## Translating
@@ -167,6 +185,8 @@ Planned work and these limits are tracked in [TODO.md](TODO.md) and the
 [issues](https://github.com/Drake3d/RenkuOS-Dock/issues).
 
 - On the right or top, the dock can overlap Deskbar while it's magnified.
+- A see-through Dock isn't blurred: RenkuOS has no blur for windows without a
+  border yet.
 - The frosted background is captured when the dock grows or when you switch
   workspace, so a window moved behind the shelf shows through slightly stale
   until then.
