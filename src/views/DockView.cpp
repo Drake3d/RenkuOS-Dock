@@ -41,6 +41,7 @@
 #include "DockIcons.h"
 #include "DockItem.h"
 #include "DockSettingsWindow.h"
+#include "ShrinkingWindow.h"
 #include "WindowServer.h"
 
 
@@ -59,6 +60,10 @@ static const window_feel kWindowScreenFeel = window_feel(1026);
 enum {
 	kMsgAnimate			= 'dkAn',
 	kMsgRedraw			= 'dkRw',
+	kMsgGrowWindows		= 'dkGw',
+	kMsgClicked			= 'dkCl',
+	kMsgWatchWindows	= 'dkWw',
+	kMsgShrinkReady		= 'dkSr',
 	kMsgAutoHide		= 'dkAh',
 	kMsgRecapture		= 'dkRc',
 	kMsgRecaptureDone	= 'dkRd',
@@ -107,6 +112,18 @@ static const bigtime_t kReorderEaseTime = 260000;
 static const bigtime_t kWindowPollInterval = 600000;
 static const bigtime_t kDeskbarPollInterval = 1000000;
 	// Deskbar doesn't announce when it moves or resizes either
+static const uint32 kGrowMilliseconds = 400;
+static const bigtime_t kGrowPollTime = 15000;
+static const bigtime_t kGrowTimeout = 1000000;
+	// how long a window that was asked to open may take
+static const bigtime_t kGrowOthersTime = 60000;
+	// and how long an open one waits for the others
+static const uint32 kShrinkMilliseconds = 400;
+static const bigtime_t kWatchInterval = 10000;
+static const bigtime_t kWatchTime = 600000;
+	// how long after a click windows may get minimized by it
+static const bigtime_t kShrinkReadyTime = 500000;
+static const size_t kMaxShrinking = 8;
 static const bigtime_t kPictureCheckTime = 60000000;
 	// how long after the start, or a change of it, the desktop's picture may
 	// take to appear
@@ -115,6 +132,59 @@ static const bigtime_t kDeskbarReplyTimeout = 100000;
 
 
 // #pragma mark - helpers
+
+
+// Hears about clicks anywhere on the screen, as windows are mostly minimized
+// by one, apart from the view that handles those on the dock.
+class ClickWatcher : public BView {
+public:
+	ClickWatcher(BView* target)
+		:
+		BView(BRect(-20, -20, -19, -19), "clicks", B_FOLLOW_NONE, 0),
+		fTarget(target)
+	{
+		SetViewColor(B_TRANSPARENT_COLOR);
+	}
+
+	virtual void MouseDown(BPoint where)
+	{
+		Window()->PostMessage(kMsgClicked, fTarget);
+	}
+
+	virtual void MouseUp(BPoint where)
+	{
+		Window()->PostMessage(kMsgClicked, fTarget);
+	}
+
+private:
+	BView*	fTarget;
+};
+
+
+// The largest frame of the proportions in the middle of the area
+static BRect
+fit_frame(BRect area, float width, float height)
+{
+	float scale = std::min(area.Width() / width, area.Height() / height);
+	width = std::max(width * scale, 8.0f);
+	height = std::max(height * scale, 8.0f);
+	BRect frame(0, 0, width, height);
+	frame.OffsetTo(floorf((area.left + area.right - width) / 2),
+		floorf((area.top + area.bottom - height) / 2));
+	return frame;
+}
+
+
+// with its border and tab
+static BRect
+outer_frame(const client_window_info* info)
+{
+	BRect frame(info->window_left, info->window_top, info->window_right,
+		info->window_bottom);
+	frame.InsetBy(-info->border_size, -info->border_size);
+	frame.top -= info->tab_height;
+	return frame;
+}
 
 
 static bool
@@ -376,6 +446,13 @@ DockView::DockView()
 	fDropTarget(NULL),
 	fMenuOpen(false),
 	fRedrawPending(false),
+	fGrowRunner(NULL),
+	fGrowStart(0),
+	fGrowShown(0),
+	fGrowing(false),
+	fClickWatcher(NULL),
+	fWatchRunner(NULL),
+	fWatchUntil(0),
 	fCheckPictureUntil(0)
 {
 	SetViewColor(B_TRANSPARENT_COLOR);
@@ -387,6 +464,8 @@ DockView::~DockView()
 {
 	delete fAnimationRunner;
 	delete fAutoHideRunner;
+	delete fGrowRunner;
+	delete fWatchRunner;
 	delete fWindowRunner;
 	delete fDeskbarRunner;
 	for (size_t i = 0; i < fItems.size(); i++)
@@ -413,6 +492,9 @@ DockView::AttachedToWindow()
 	// The icon the user picked, in case Dock was reinstalled since
 	apply_dock_icon(fSettings.appIcon);
 	DockItem::SetOwnIcon(fSettings.appIcon);
+
+	fClickWatcher = new ClickWatcher(this);
+	AddChild(fClickWatcher);
 
 	_LoadPinnedItems();
 	_AddRunningApps();
@@ -498,6 +580,22 @@ DockView::MessageReceived(BMessage* message)
 	switch (message->what) {
 		case kMsgAnimate:
 			_Animate();
+			break;
+
+		case kMsgGrowWindows:
+			_WatchGrowingWindows();
+			break;
+
+		case kMsgClicked:
+			_WatchWindows();
+			break;
+
+		case kMsgWatchWindows:
+			_CheckWatchedWindows();
+			break;
+
+		case kMsgShrinkReady:
+			_MoveShrinkingWindows();
 			break;
 
 		case kMsgRedraw:
@@ -668,6 +766,8 @@ DockView::MessageReceived(BMessage* message)
 				break;
 			DockItem* item = _ItemForId(message->GetInt32("id", 0));
 			BRect zoom = item != NULL ? _ScreenRectFor(item) : BRect();
+			if (item != NULL)
+				_GrowWindows(std::vector<int32>(1, token), zoom);
 			do_window_action(token, B_BRING_TO_FRONT, zoom, item != NULL);
 			break;
 		}
@@ -1233,6 +1333,8 @@ DockView::_ActivateItem(DockItem* item)
 	}
 
 	if (item->Kind() == DOCK_ITEM_WINDOW) {
+		_GrowWindows(std::vector<int32>(1, item->WindowToken()),
+			_ScreenRectFor(item));
 		do_window_action(item->WindowToken(), B_BRING_TO_FRONT,
 			_ScreenRectFor(item), true);
 		item->targetVisibility = 0.0f;
@@ -1266,9 +1368,326 @@ DockView::_ActivateItem(DockItem* item)
 	}
 
 	BRect zoom = _ScreenRectFor(item);
+	std::vector<int32> tokens;
+	for (size_t i = 0; i < item->Teams().size(); i++) {
+		int32 count = 0;
+		int32* list = get_token_list(item->Teams()[i], &count);
+		tokens.insert(tokens.end(), list, list + (list != NULL ? count : 0));
+		free(list);
+	}
+	_GrowWindows(tokens, zoom);
 	for (size_t i = 0; i < item->Teams().size(); i++)
 		do_bring_to_front_team(zoom, item->Teams()[i], i == 0);
 	raise_windows(item->Teams());
+}
+
+
+bool
+DockView::_AnimatesWindows() const
+{
+	bool lamp = false;
+	return fSettings.animateWindows && can_place_windows()
+		&& !(get_minimize_effect(lamp) && lamp);
+}
+
+
+void
+DockView::_GrowWindows(const std::vector<int32>& tokens, BRect from)
+{
+	// Minimized windows are put in the dock before they open, unseen as they
+	// have yet to draw their contents. Once open, they grow to their place.
+	if (!_AnimatesWindows())
+		return;
+	_EndShrinking();
+
+	std::vector<int32> windows;
+	std::vector<BRect> frames;
+	for (size_t i = 0; i < tokens.size() && windows.size() < 32; i++) {
+		client_window_info* info = get_window_info(tokens[i]);
+		if (info == NULL)
+			continue;
+		float width = info->window_right - info->window_left + 1;
+		float height = info->window_bottom - info->window_top + 1
+			+ info->tab_height;
+		if (info->is_mini && info->feel == B_NORMAL_WINDOW_FEEL
+			&& window_should_be_listed(info) && width > 0 && height > 0
+			&& (info->workspaces & (1 << current_workspace())) != 0) {
+			windows.push_back(info->server_token);
+			frames.push_back(fit_frame(from, width, height));
+		}
+		free(info);
+	}
+	if (windows.empty() || place_windows(windows, frames, 0, 0) != B_OK)
+		return;
+
+	fGrowingWindows = windows;
+	fGrowStart = system_time();
+	fGrowShown = 0;
+	fGrowing = false;
+	_StartGrowRunner(kGrowPollTime);
+}
+
+
+bool
+DockView::_StartGrowRunner(bigtime_t interval)
+{
+	delete fGrowRunner;
+	BMessage message(kMsgGrowWindows);
+	fGrowRunner = new BMessageRunner(BMessenger(this), &message, interval);
+	if (fGrowRunner->InitCheck() == B_OK)
+		return true;
+
+	delete fGrowRunner;
+	fGrowRunner = NULL;
+	fGrowingWindows.clear();
+	release_windows();
+	return false;
+}
+
+
+void
+DockView::_WatchGrowingWindows()
+{
+	if (fGrowRunner == NULL)
+		return;
+
+	bigtime_t now = system_time();
+	if (!fGrowing) {
+		std::vector<int32> windows;
+		std::vector<BRect> frames;
+		size_t waiting = 0;
+		for (size_t i = 0; i < fGrowingWindows.size(); i++) {
+			client_window_info* info = get_window_info(fGrowingWindows[i]);
+			if (info == NULL)
+				continue;
+			if (info->is_mini)
+				waiting++;
+			else {
+				windows.push_back(info->server_token);
+				frames.push_back(outer_frame(info));
+			}
+			free(info);
+		}
+		if (!windows.empty() && fGrowShown == 0)
+			fGrowShown = now;
+
+		bool open = waiting == 0
+			|| (fGrowShown != 0 && now - fGrowShown > kGrowOthersTime);
+		if (!open && now - fGrowStart < kGrowTimeout)
+			return;
+
+		if (open && place_windows(windows, frames, 255, kGrowMilliseconds)
+				== B_OK) {
+			fGrowing = true;
+			fGrowStart = now;
+			_StartGrowRunner(kGrowPollTime);
+			return;
+		}
+	} else if (now - fGrowStart < (kGrowMilliseconds + 20) * 1000LL)
+		return;
+
+	delete fGrowRunner;
+	fGrowRunner = NULL;
+	fGrowingWindows.clear();
+	release_windows();
+}
+
+
+void
+DockView::_WatchWindows()
+{
+	// The window server doesn't tell when a window gets minimized. Right
+	// after a click, look at the ones that are open now every few moments.
+	if (!_AnimatesWindows())
+		return;
+	_CheckWatchedWindows();
+		// what the click before this one did
+
+	fWatched.clear();
+	int32 count = 0;
+	int32* tokens = get_token_list(-1, &count);
+	for (int32 i = 0; tokens != NULL && i < count; i++) {
+		client_window_info* info = get_window_info(tokens[i]);
+		if (info == NULL)
+			continue;
+		if (!info->is_mini && info->feel == B_NORMAL_WINDOW_FEEL
+			&& info->show_hide_level <= 0 && info->team != be_app->Team()
+			&& (info->workspaces & (1 << current_workspace())) != 0)
+			fWatched.push_back(info->server_token);
+		free(info);
+	}
+	free(tokens);
+
+	fWatchUntil = system_time() + kWatchTime;
+	if (fWatchRunner == NULL) {
+		BMessage message(kMsgWatchWindows);
+		fWatchRunner = new BMessageRunner(BMessenger(this), &message,
+			kWatchInterval);
+	}
+}
+
+
+void
+DockView::_CheckWatchedWindows()
+{
+	if (fWatchRunner == NULL)
+		return;
+
+	bool minimized = false;
+	for (size_t i = 0; i < fWatched.size();) {
+		client_window_info* info = get_window_info(fWatched[i]);
+		if (info != NULL && !info->is_mini) {
+			free(info);
+			i++;
+			continue;
+		}
+		fWatched.erase(fWatched.begin() + i);
+		if (info == NULL)
+			continue;
+		_ShrinkWindow(info);
+		free(info);
+		minimized = true;
+	}
+	if (minimized)
+		_UpdateMinimizedWindows();
+			// afterwards, as the stand-ins are missing on the screen
+
+	bigtime_t now = system_time();
+	bool waiting = false;
+	for (size_t i = 0; i < fShrinking.size(); i++) {
+		if (now < fShrinking[i].until)
+			waiting = true;
+	}
+	if (!waiting)
+		_EndShrinking();
+
+	if (fShrinking.empty() && now >= fWatchUntil) {
+		fWatched.clear();
+		delete fWatchRunner;
+		fWatchRunner = NULL;
+	}
+}
+
+
+DockItem*
+DockView::_ItemForWindow(int32 token, team_id team) const
+{
+	// Its own tile, or else its application's icon
+	DockItem* app = NULL;
+	for (size_t i = 0; i < fItems.size(); i++) {
+		DockItem* item = fItems[i];
+		if (item->Kind() == DOCK_ITEM_WINDOW && item->targetVisibility > 0
+			&& item->WindowToken() == token)
+			return item;
+		if (item->IsApp() && item->HasTeam(team))
+			app = item;
+	}
+	return app;
+}
+
+
+void
+DockView::_ShrinkWindow(const client_window_info* info)
+{
+	if (fGrowRunner != NULL || fShrinking.size() >= kMaxShrinking)
+		return;
+
+	if (_ItemForWindow(info->server_token, info->team) == NULL)
+		return;
+
+	BRect frame = outer_frame(info);
+	BBitmap* picture = new BBitmap(frame.OffsetToCopy(B_ORIGIN), B_RGBA32);
+	BRect used;
+	if (picture->InitCheck() == B_OK)
+		memset(picture->Bits(), 0, picture->BitsLength());
+	if (picture->InitCheck() != B_OK
+		|| get_window_picture(info->server_token, picture, used) != B_OK) {
+		delete picture;
+		return;
+	}
+
+	shrinking_window shrinking;
+	shrinking.window = new ShrinkingWindow(frame, picture, BMessenger(this),
+		kMsgShrinkReady);
+	shrinking.frame = frame;
+	shrinking.minimized = info->server_token;
+	shrinking.team = info->team;
+	shrinking.until = system_time() + kShrinkReadyTime;
+	shrinking.window->Show();
+	fShrinking.push_back(shrinking);
+}
+
+
+void
+DockView::_MoveShrinkingWindows()
+{
+	std::vector<int32> windows;
+	std::vector<BRect> frames;
+	for (size_t i = 0; i < fShrinking.size(); i++) {
+		const shrinking_window& shrinking = fShrinking[i];
+		DockItem* item = _ItemForWindow(shrinking.minimized, shrinking.team);
+		int32 token = shrinking.window->ServerToken();
+		if (item == NULL || token < 0)
+			continue;
+		windows.push_back(token);
+		frames.push_back(fit_frame(_RestingRect(item),
+			shrinking.frame.Width() + 1, shrinking.frame.Height() + 1));
+	}
+	// They end up behind the dock, where their tiles or icons take over.
+	if (windows.empty() || place_windows(windows, frames, fHidden ? 0 : 255,
+			kShrinkMilliseconds) != B_OK) {
+		_EndShrinking();
+		return;
+	}
+	bigtime_t until = system_time() + (kShrinkMilliseconds + 20) * 1000LL;
+	for (size_t i = 0; i < fShrinking.size(); i++)
+		fShrinking[i].until = until;
+}
+
+
+void
+DockView::_EndShrinking()
+{
+	if (fShrinking.empty())
+		return;
+
+	// Gone before they are released, which would show them in their old place
+	for (size_t i = 0; i < fShrinking.size(); i++) {
+		if (fShrinking[i].window->Lock())
+			fShrinking[i].window->Quit();
+	}
+	fShrinking.clear();
+	release_windows();
+}
+
+
+BRect
+DockView::_RestingRect(const DockItem* item)
+{
+	// Where the item's icon is on the screen once all items have moved to
+	// their places, without magnification.
+	std::vector<float> visibilities;
+	for (size_t i = 0; i < fItems.size(); i++) {
+		visibilities.push_back(fItems[i]->visibility);
+		fItems[i]->visibility = fItems[i]->targetVisibility;
+	}
+	float along = _DockCenter() - _BaseWidth() / 2 + kPaddingX;
+	for (size_t i = 0; i < fItems.size(); i++) {
+		float width = (fItems[i]->Kind() == DOCK_ITEM_SEPARATOR
+			? kSeparatorWidth : fSettings.iconSize + kSpacing)
+				* fItems[i]->visibility;
+		if (fItems[i] == item) {
+			along += width / 2;
+			break;
+		}
+		along += width;
+	}
+	for (size_t i = 0; i < fItems.size(); i++)
+		fItems[i]->visibility = visibilities[i];
+
+	float half = fSettings.iconSize / 2.0f;
+	return _EdgeFrame(along - half, along + half,
+		kBottomGap + kPaddingBottom, fSettings.iconSize);
 }
 
 
@@ -1343,6 +1762,7 @@ DockView::_QuitItem(DockItem* item)
 void
 DockView::_HideItem(DockItem* item)
 {
+	_WatchWindows();
 	BRect zoom = _ScreenRectFor(item);
 	for (size_t i = 0; i < item->Teams().size(); i++)
 		do_minimize_team(zoom, item->Teams()[i], i == 0);
@@ -3144,6 +3564,7 @@ DockView::_ApplySettings(const DockSettings& settings)
 	bool windows = settings.minimizeIntoApp != fSettings.minimizeIntoApp;
 	bool icon = settings.appIcon != fSettings.appIcon;
 	bool pictures = settings.windowPictures != fSettings.windowPictures;
+	bool animate = settings.animateWindows != fSettings.animateWindows;
 	bool wasSeeThrough = _IsSeeThrough();
 
 	fSettings.iconSize = settings.iconSize;
@@ -3152,6 +3573,7 @@ DockView::_ApplySettings(const DockSettings& settings)
 	fSettings.position = settings.position;
 	fSettings.minimizeIntoApp = settings.minimizeIntoApp;
 	fSettings.animateLaunch = settings.animateLaunch;
+	fSettings.animateWindows = settings.animateWindows;
 	fSettings.showIndicators = settings.showIndicators;
 	fSettings.showRecents = settings.showRecents;
 	fSettings.appIcon = settings.appIcon;
@@ -3174,11 +3596,13 @@ DockView::_ApplySettings(const DockSettings& settings)
 		_UpdateRecents();
 	if (pictures) {
 		for (size_t i = 0; i < fItems.size(); i++) {
-			if (!fSettings.windowPictures)
+			if (fSettings.windowPictures)
+				fItems[i]->LoadPicture();
+			else
 				fItems[i]->UnloadPicture();
 		}
 	}
-	if (windows || pictures)
+	if (windows || pictures || animate)
 		_UpdateWindowPolling();
 	_Redraw();
 
@@ -3309,8 +3733,17 @@ void
 DockView::_UpdateWindowPolling()
 {
 	// Before windows get minimized, as their pictures are gone after that
-	keep_window_pictures(!fSettings.minimizeIntoApp
-		&& fSettings.windowPictures);
+	keep_window_pictures(fSettings.windowPictures
+		|| fSettings.animateWindows);
+
+	// The clicks that minimize windows
+	if (fClickWatcher != NULL) {
+		if (fSettings.animateWindows && can_place_windows())
+			fClickWatcher->SetEventMask(B_POINTER_EVENTS,
+				B_NO_POINTER_HISTORY);
+		else
+			fClickWatcher->SetEventMask(0);
+	}
 
 	if (!fSettings.minimizeIntoApp) {
 		if (fWindowRunner == NULL) {

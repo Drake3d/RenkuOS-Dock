@@ -19,6 +19,8 @@
 class BBitmap;
 class BMessageRunner;
 class DockItem;
+class ShrinkingWindow;
+struct client_window_info;
 struct app_info;
 
 
@@ -113,6 +115,20 @@ private:
 			void				_FetchNeighborLine(
 									std::vector<uint32>& line) const;
 			void				_CheckDesktopPicture();
+			void				_GrowWindows(const std::vector<int32>& tokens,
+									BRect from);
+			void				_WatchGrowingWindows();
+			bool				_StartGrowRunner(bigtime_t interval);
+			bool				_AnimatesWindows() const;
+			void				_WatchWindows();
+			void				_CheckWatchedWindows();
+			DockItem*			_ItemForWindow(int32 token,
+									team_id team) const;
+			void				_ShrinkWindow(
+									const client_window_info* info);
+			void				_MoveShrinkingWindows();
+			void				_EndShrinking();
+			BRect				_RestingRect(const DockItem* item);
 			void				_BlurBackground();
 			void				_AllocateBuffers();
 			bool				_FetchDeskbarFrame();
@@ -198,6 +214,30 @@ private:
 			DockItem*			fDropTarget;
 			bool				fMenuOpen;
 			bool				fRedrawPending;
+
+			std::vector<int32>	fGrowingWindows;
+				// waiting in the dock until they are open
+			BMessageRunner*		fGrowRunner;
+			bigtime_t			fGrowStart;
+			bigtime_t			fGrowShown;
+				// when the first of them was open, or 0
+			bool				fGrowing;
+
+			struct shrinking_window {
+				ShrinkingWindow*	window;
+				BRect				frame;
+				int32				minimized;
+					// the token of the window it stands in for
+				team_id				team;
+				bigtime_t			until;
+			};
+			BView*				fClickWatcher;
+			BMessageRunner*		fWatchRunner;
+			bigtime_t			fWatchUntil;
+			std::vector<int32>	fWatched;
+				// open when the last click came
+			std::vector<shrinking_window> fShrinking;
+				// stand-ins for minimized ones, on their way into the dock
 
 			node_ref			fDesktopNode;
 			bigtime_t			fCheckPictureUntil;

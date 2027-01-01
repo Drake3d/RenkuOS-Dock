@@ -25,9 +25,11 @@ the bottom, left, right or top edge of the screen.
   as you like.
 - **Pictures of minimized windows**: a minimized window can get its own tile,
   showing what was in it.
+- **Animated windows**: windows shrink into the dock when you minimize them,
+  and grow out of it when you open them again.
 
 **The compositor must be on** for the live view behind a see-through shelf, the
-pictures of minimized windows and the lava lamp animation: turn on
+pictures of minimized windows and the window animations: turn on
 *Compositor* in the Appearance preferences and restart. It's off by default,
 and needs a recent RenkuOS. Everything else works without it; a see-through
 Dock then shows a blurred copy of the desktop, and the slider sets how much.
@@ -52,12 +54,17 @@ Tracker. It sets:
 - **Minimized window animation**: *None* or *Lava lamp*. This is RenkuOS's own
   setting, also in Appearance, for all windows; they pour into the Deskbar.
   Needs the compositor
-- **Minimize windows into application icon**: when off, each minimized
-  window gets its own tile next to the Trash; click it to bring the window
-  back
+- **Minimize windows into application icon**, on by default: when off, each
+  minimized window gets its own tile next to the Trash; click it to bring the
+  window back
 - **Show pictures of minimized windows**: what was in the window, on its tile.
-  Needs the compositor. When off, and for windows minimized before Dock started, the tile shows the
-  application's icon on a small window
+  Turning it on gives each minimized window its own tile. Needs the
+  compositor. When off, and for windows minimized before Dock started, the
+  tile shows the application's icon on a small window
+- **Animate windows to and from the Dock**: a window you minimize with the
+  mouse shrinks into its tile, or its application's icon, and grows out of it
+  again. Needs the compositor and a RenkuOS from 2027 or later, and is off
+  while the lava lamp is on. Windows minimized with the keyboard don't shrink
 - **Start Dock at login**, on unless you turn it off
 - **Automatically hide and show the Dock**
 - **Animate opening applications**: the bounce while an application starts

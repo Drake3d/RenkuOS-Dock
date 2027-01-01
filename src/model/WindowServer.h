@@ -8,6 +8,8 @@
 
 #include <Rect.h>
 
+#include <vector>
+
 
 class BBitmap;
 
@@ -34,6 +36,18 @@ status_t	get_window_picture(int32 token, BBitmap* bitmap, BRect& used);
 bool		get_minimize_effect(bool& enabled);
 	// returns false when the window server has none
 void		set_minimize_effect(bool enabled);
+
+
+// Whether windows can be moved and scaled while they open
+bool		can_place_windows();
+
+// Moves normal windows, also ones that are about to open, from where they are
+// shown to the frames on the screen, scaled, until release_windows() puts them
+// back where they really are. Only one application can do this at a time.
+status_t	place_windows(const std::vector<int32>& tokens,
+				const std::vector<BRect>& frames, uint8 alpha,
+				uint32 milliseconds);
+void		release_windows();
 
 
 #endif	// WINDOW_SERVER_H

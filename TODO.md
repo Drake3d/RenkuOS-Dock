@@ -29,8 +29,9 @@ These need a change in RenkuOS itself (the app_server) first.
 
 - [x] Real transparency for the shelf, once windows can be translucent
   ([#2](https://github.com/Drake3d/RenkuOS-Dock/issues/2))
-- [ ] Minimized window animation into the dock: RenkuOS's lava lamp, which the
-  preferences can turn on, pours into the Deskbar
+- [ ] Minimized window animation into the dock: windows shrink into it now when
+  they're minimized with the mouse, but RenkuOS's lava lamp, which the
+  preferences can turn on, still pours into the Deskbar
   ([#3](https://github.com/Drake3d/RenkuOS-Dock/issues/3))
 - [ ] Window title bar double-click action
   ([#4](https://github.com/Drake3d/RenkuOS-Dock/issues/4))

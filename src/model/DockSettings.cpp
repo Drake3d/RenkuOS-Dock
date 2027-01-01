@@ -209,6 +209,7 @@ DockSettings::ArchiveAppearance(BMessage& message) const
 	message.RemoveName("see through");
 	message.RemoveName("transparency");
 	message.RemoveName("window pictures");
+	message.RemoveName("animate windows");
 	message.AddInt32("icon size", iconSize);
 	message.AddInt32("magnification", magnification);
 	message.AddBool("auto hide", autoHide);
@@ -221,6 +222,7 @@ DockSettings::ArchiveAppearance(BMessage& message) const
 	message.AddBool("see through", seeThrough);
 	message.AddInt32("transparency", transparency);
 	message.AddBool("window pictures", windowPictures);
+	message.AddBool("animate windows", animateWindows);
 }
 
 
@@ -250,6 +252,7 @@ DockSettings::UnarchiveAppearance(const BMessage& message)
 	seeThrough = message.GetBool("see through", seeThrough);
 	transparency = message.GetInt32("transparency", transparency);
 	windowPictures = message.GetBool("window pictures", windowPictures);
+	animateWindows = message.GetBool("animate windows", animateWindows);
 	_Sanitize();
 }
 
@@ -269,6 +272,7 @@ DockSettings::SetAppearanceDefaults()
 	seeThrough = false;
 	transparency = kDefaultTransparency;
 	windowPictures = true;
+	animateWindows = true;
 }
 
 

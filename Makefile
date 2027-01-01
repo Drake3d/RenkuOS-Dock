@@ -16,7 +16,8 @@ SRCS = \
 	src/model/DockItem.cpp \
 	src/model/DockSettings.cpp \
 	src/model/WindowServer.cpp \
-	src/views/DockView.cpp
+	src/views/DockView.cpp \
+	src/views/ShrinkingWindow.cpp
 RDEFS = resources/Dock.rdef
 
 LOCAL_INCLUDE_PATHS = src src/model src/preferences src/views

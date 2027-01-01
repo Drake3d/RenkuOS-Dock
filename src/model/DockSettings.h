@@ -77,6 +77,8 @@ public:
 				// of a see-through shelf: 0 (solid) to 100 (clear)
 			bool				windowPictures;
 				// on the tiles of minimized windows
+			bool				animateWindows;
+				// windows grow out of the dock when they open from it
 			std::vector<PinnedApp> pinned;
 
 	static	const int32			kMinIconSize = 24;

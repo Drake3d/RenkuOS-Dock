@@ -26,6 +26,7 @@ Application Dock :
 	DockSettings.cpp
 	WindowServer.cpp
 	DockView.cpp
+	ShrinkingWindow.cpp
 	: be localestub [ TargetLibsupc++ ]
 	: Dock.rdef
 	;

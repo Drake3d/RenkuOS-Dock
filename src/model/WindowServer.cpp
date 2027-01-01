@@ -26,6 +26,24 @@ static const char* kKeepPreviewsSymbol
 static const char* kGetPreviewSymbol
 	= "_ZN8BPrivate18get_window_previewEiP7BBitmapjP5BRect";
 
+// BPrivate::window_transform_spec
+struct window_placement {
+	int32	token;
+	BRect	frame;
+	uint8	alpha;
+	uint8	_reserved[3];
+	int32	order;
+};
+
+typedef status_t (*set_transforms_func)(const window_placement* placements,
+	int32 count, uint32 milliseconds);
+
+static const char* kSetTransformsSymbol
+	= "_ZN8BPrivate21set_window_transformsEPKNS_21window_transform_specEij";
+
+static const size_t kMaxPlacements = 64;
+	// kMaxWindowTransforms
+
 static const uint32 kPreviewFit = 0x01;
 static const uint32 kPreviewDecorator = 0x02;
 	// WINDOW_PREVIEW_FIT and WINDOW_PREVIEW_DECORATOR
@@ -90,4 +108,54 @@ set_minimize_effect(bool enabled)
 	link.StartMessage(AS_SET_COMPOSITED_LAMP_EFFECT);
 	link.Attach<bool>(enabled);
 	link.Flush();
+}
+
+
+static set_transforms_func
+set_transforms()
+{
+	return has_compositor()
+		? (set_transforms_func)dlsym(RTLD_DEFAULT, kSetTransformsSymbol)
+		: NULL;
+}
+
+
+bool
+can_place_windows()
+{
+	return set_transforms() != NULL;
+}
+
+
+status_t
+place_windows(const std::vector<int32>& tokens,
+	const std::vector<BRect>& frames, uint8 alpha, uint32 milliseconds)
+{
+	set_transforms_func setTransforms = set_transforms();
+	if (setTransforms == NULL)
+		return B_NOT_SUPPORTED;
+	if (tokens.empty() || tokens.size() != frames.size()
+		|| tokens.size() > kMaxPlacements)
+		return B_BAD_VALUE;
+
+	std::vector<window_placement> placements(tokens.size());
+	for (size_t i = 0; i < tokens.size(); i++) {
+		placements[i].token = tokens[i];
+		placements[i].frame = frames[i];
+		placements[i].alpha = alpha;
+		placements[i].order = (int32)(tokens.size() - i);
+	}
+	return setTransforms(&placements[0], (int32)placements.size(),
+		milliseconds);
+}
+
+
+void
+release_windows()
+{
+	set_transforms_func setTransforms = set_transforms();
+	if (setTransforms != NULL)
+		setTransforms(NULL, 0, 0);
+			// Moving back in some time would overshoot: the window server
+			// takes the window's shadow for a part of the window there.
 }

@@ -48,6 +48,7 @@ enum {
 	kMsgTransparency	= 'dsTr',
 	kMsgWindowPictures	= 'dsWp',
 	kMsgAnimation		= 'dsAn',
+	kMsgAnimateWindows	= 'dsAw',
 	kMsgDefaults		= 'dsDf'
 };
 
@@ -151,6 +152,9 @@ DockSettingsWindow::_Init()
 	fWindowPicturesBox = new BCheckBox("window pictures",
 		B_TRANSLATE("Show pictures of minimized windows"),
 		new BMessage(kMsgWindowPictures));
+	fAnimateWindowsBox = new BCheckBox("animate windows",
+		B_TRANSLATE("Animate windows to and from the Dock"),
+		new BMessage(kMsgAnimateWindows));
 
 	fMinimizeIntoAppBox = new BCheckBox("minimize into app",
 		B_TRANSLATE("Minimize windows into application icon"),
@@ -234,9 +238,9 @@ DockSettingsWindow::_Init()
 	lookBox->AddChild(lookGroup);
 	if (!has_compositor()) {
 		BStringView* note = new BStringView("compositor note",
-			B_TRANSLATE("Live transparency, window pictures and the lava "
-				"lamp need the\ncompositor: turn it on in Appearance, then "
-				"restart."));
+			B_TRANSLATE("Live transparency, window pictures and window "
+				"animations need\nthe compositor: turn it on in Appearance, "
+				"then restart."));
 		BFont font(be_plain_font);
 		font.SetSize(ceilf(font.Size() * 0.9f));
 		note->SetFont(&font);
@@ -268,6 +272,7 @@ DockSettingsWindow::_Init()
 		.Add(new BSeparatorView(B_HORIZONTAL))
 		.Add(fMinimizeIntoAppBox)
 		.Add(fWindowPicturesBox)
+		.Add(fAnimateWindowsBox)
 		.View());
 
 	BBox* behaviorBox = new BBox("behavior");
@@ -370,12 +375,23 @@ DockSettingsWindow::MessageReceived(BMessage* message)
 		case kMsgWindowPictures:
 			fSettings.windowPictures
 				= fWindowPicturesBox->Value() == B_CONTROL_ON;
+			// Only windows with a tile of their own have a picture.
+			if (fSettings.windowPictures)
+				fSettings.minimizeIntoApp = false;
+			_UpdateControls();
 			_SendSettings();
 			break;
 
 		case kMsgAnimation:
 			// Like the start at login, not one of the dock's settings
 			set_minimize_effect(message->GetBool("enabled", false));
+			_UpdateControls();
+			break;
+
+		case kMsgAnimateWindows:
+			fSettings.animateWindows
+				= fAnimateWindowsBox->Value() == B_CONTROL_ON;
+			_SendSettings();
 			break;
 
 		case kMsgAnimateLaunch:
@@ -459,12 +475,17 @@ DockSettingsWindow::_UpdateControls()
 	fTransparencySlider->SetValue(fSettings.transparency);
 	fTransparencySlider->SetEnabled(fSettings.seeThrough);
 	fWindowPicturesBox->SetValue(
-		fSettings.windowPictures ? B_CONTROL_ON : B_CONTROL_OFF);
-	fWindowPicturesBox->SetEnabled(!fSettings.minimizeIntoApp);
+		fSettings.windowPictures && !fSettings.minimizeIntoApp
+			? B_CONTROL_ON : B_CONTROL_OFF);
+	fWindowPicturesBox->SetEnabled(has_compositor());
 
 	bool effect = false;
 	fAnimationField->SetEnabled(get_minimize_effect(effect));
 	fAnimationField->Menu()->ItemAt(effect ? 1 : 0)->SetMarked(true);
+	fAnimateWindowsBox->SetValue(
+		fSettings.animateWindows ? B_CONTROL_ON : B_CONTROL_OFF);
+	fAnimateWindowsBox->SetEnabled(can_place_windows() && !effect);
+		// the lava lamp pours them out of the Deskbar
 	fAutoHideBox->SetValue(fSettings.autoHide ? B_CONTROL_ON : B_CONTROL_OFF);
 	fMinimizeIntoAppBox->SetValue(
 		fSettings.minimizeIntoApp ? B_CONTROL_ON : B_CONTROL_OFF);

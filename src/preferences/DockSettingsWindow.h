@@ -70,6 +70,7 @@ private:
 			BCheckBox*			fSeeThroughBox;
 			BCheckBox*			fMinimizeIntoAppBox;
 			BCheckBox*			fWindowPicturesBox;
+			BCheckBox*			fAnimateWindowsBox;
 			BCheckBox*			fStartAtLoginBox;
 			BCheckBox*			fAutoHideBox;
 			BCheckBox*			fAnimateLaunchBox;

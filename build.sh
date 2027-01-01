@@ -144,7 +144,8 @@ catalogs()
 link Dock resources/Dock.rdef \
 	DockApp DockWindow preferences/DockSettingsWindow \
 	preferences/IconChoiceView model/DockIcons model/DockItem \
-	model/DockSettings model/WindowServer views/DockView
+	model/DockSettings model/WindowServer views/DockView \
+	views/ShrinkingWindow
 
 link DockPreferences resources/DockPreferences.rdef \
 	preferences/DockPreferencesApp preferences/DockSettingsWindow \
