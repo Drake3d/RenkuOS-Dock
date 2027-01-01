@@ -67,7 +67,7 @@ Tracker. It sets:
 - **Dock icon**: *Rising dots* or *App tiles*, the icon of Dock and its
   preference panel
 
-![A minimized window's tile](img/screenshot-minimized-window.png)
+![Two minimized windows, with their pictures](img/screenshot-minimized-window.png)
 
 *Window title bar double-click action* is on the panel but grayed out, as a
 future enhancement: on RenkuOS it belongs to the window server (app_server),
