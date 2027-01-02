@@ -414,6 +414,7 @@ DockView::DockView()
 	fRunningSeparator(NULL),
 	fRecentSeparator(NULL),
 	fTrashSeparator(NULL),
+	fWindowSeparator(NULL),
 	fTrash(NULL),
 	fPlaceholder(NULL),
 	fNextId(1),
@@ -482,11 +483,13 @@ DockView::AttachedToWindow()
 	fRunningSeparator = new DockItem(DOCK_ITEM_SEPARATOR);
 	fRecentSeparator = new DockItem(DOCK_ITEM_SEPARATOR);
 	fTrashSeparator = new DockItem(DOCK_ITEM_SEPARATOR);
+	fWindowSeparator = new DockItem(DOCK_ITEM_SEPARATOR);
 	fTrash = new DockItem(DOCK_ITEM_TRASH);
 	fTrash->id = fNextId++;
 	fItems.push_back(fRunningSeparator);
 	fItems.push_back(fRecentSeparator);
 	fItems.push_back(fTrashSeparator);
+	fItems.push_back(fWindowSeparator);
 	fItems.push_back(fTrash);
 
 	// The icon the user picked, in case Dock was reinstalled since
@@ -1230,6 +1233,15 @@ DockView::_UpdateSeparators()
 		= (hasPinned || hasRunning) && hasRecent ? 1 : 0;
 	fTrashSeparator->targetVisibility
 		= hasPinned || hasRunning || hasRecent ? 1 : 0;
+
+	// Minimized windows have a line on both sides.
+	bool hasWindows = false;
+	for (size_t i = 0; i < fItems.size(); i++) {
+		if (fItems[i]->Kind() == DOCK_ITEM_WINDOW
+			&& fItems[i]->targetVisibility > 0.0f)
+			hasWindows = true;
+	}
+	fWindowSeparator->targetVisibility = hasWindows ? 1 : 0;
 }
 
 
@@ -3799,7 +3811,8 @@ DockView::_UpdateMinimizedWindows()
 						tile->id = fNextId++;
 						if (fSettings.windowPictures)
 							tile->LoadPicture();
-						fItems.insert(fItems.begin() + _IndexOf(fTrash), tile);
+						fItems.insert(fItems.begin()
+							+ _IndexOf(fWindowSeparator), tile);
 						changed = true;
 					}
 					minimized.push_back(tile);

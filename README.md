@@ -55,8 +55,8 @@ Tracker. It sets:
   setting, also in Appearance, for all windows; they pour into the Deskbar.
   Needs the compositor
 - **Minimize windows into application icon**, on by default: when off, each
-  minimized window gets its own tile next to the Trash; click it to bring the
-  window back
+  minimized window gets its own tile next to the Trash, between two lines;
+  click it to bring the window back
 - **Show pictures of minimized windows**: what was in the window, on its tile.
   Turning it on gives each minimized window its own tile. Needs the
   compositor. When off, and for windows minimized before Dock started, the

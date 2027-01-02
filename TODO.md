@@ -22,6 +22,8 @@ milestone on GitHub:
   ([#9](https://github.com/Drake3d/RenkuOS-Dock/issues/9))
 - [x] Release 1.0.0 beta 1
   ([#11](https://github.com/Drake3d/RenkuOS-Dock/issues/11))
+- [x] A separator line on both sides of the minimized windows' tiles, to set
+  them apart from the applications and the Trash
 
 ## Waiting on RenkuOS
 

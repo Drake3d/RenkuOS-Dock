@@ -161,6 +161,9 @@ private:
 			DockItem*			fRunningSeparator;
 			DockItem*			fRecentSeparator;
 			DockItem*			fTrashSeparator;
+				// before the minimized windows and the Trash
+			DockItem*			fWindowSeparator;
+				// between them
 			DockItem*			fTrash;
 			DockItem*			fPlaceholder;
 			int32				fNextId;
